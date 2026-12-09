@@ -41,16 +41,20 @@
     'the page, their screen, or anything they are looking at, call a tool instead of asking them to paste or send a screenshot. ' +
     'Prefer read_page for text; use look_at_screen for visual things (images, layout, games, video, charts, colors) or when text is not enough.';
   var CONTROL_SYS = ' You can also act on the page for the user: call list_elements to get element ids, then click, type_text, select_option, press_key or scroll. ' +
+    'For code editors (shown as "code editor"), call read_code first, then type_text with clear:true and the complete new code. If something you need is not listed, use look_at_screen and click_at. ' +
     'Every action (except scrolling) asks the user for approval first; if they deny one, do not retry it unless they ask. Work step by step and check ' +
     'the result (read_page or list_elements) after actions that change the page. Clicking a link that opens a different page closes this chat, so say so first. ' +
     'Never type passwords, payment details or other secrets, and never submit purchases, payments, posts or messages unless the user clearly asked for exactly that.';
   var CONTROL_TOOLS = [
     { name: 'list_elements', description: 'List the interactive elements (buttons, links, inputs, dropdowns, checkboxes) visible on screen, each with an id for the action tools. Ids change when the page changes.' },
     { name: 'click', description: 'Click an element.', parameters: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } },
-    { name: 'type_text', description: 'Type text into an input, text box or editable area.',
+    { name: 'type_text', description: 'Type text into an input, text box, editable area or code editor. For a code editor, clear:true replaces all of its code; clear:false inserts at the cursor.',
       parameters: { type: 'object', properties: { id: { type: 'integer' }, text: { type: 'string' }, clear: { type: 'boolean', description: 'Replace existing text (default true)' }, submit: { type: 'boolean', description: 'Press Enter afterwards' } }, required: ['id', 'text'] } },
     { name: 'select_option', description: 'Choose an option in a dropdown (<select>).', parameters: { type: 'object', properties: { id: { type: 'integer' }, option: { type: 'string', description: 'Visible text or value of the option' } }, required: ['id', 'option'] } },
     { name: 'press_key', description: 'Press a key such as Enter, Tab, Escape or ArrowDown, on an element or the focused element.', parameters: { type: 'object', properties: { key: { type: 'string' }, id: { type: 'integer' } }, required: ['key'] } },
+    { name: 'read_code', description: 'Read all the code in a code editor on the page. Omit id to use the first editor.', parameters: { type: 'object', properties: { id: { type: 'integer' } } } },
+    { name: 'click_at', description: 'Click a point in the most recent look_at_screen screenshot, using that image\'s pixel coordinates. Use when list_elements does not list the thing to click.',
+      parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
   var TOOLS = [{ functionDeclarations: [
@@ -68,7 +72,9 @@
     type_text: ['keyboard', 'Waiting for approval\u2026', 'Typed'],
     select_option: ['list', 'Waiting for approval\u2026', 'Chose an option'],
     press_key: ['keyboard', 'Waiting for approval\u2026', 'Pressed a key'],
-    scroll: ['scroll', 'Scrolling\u2026', 'Scrolled']
+    scroll: ['scroll', 'Scrolling\u2026', 'Scrolled'],
+    read_code: ['page', 'Reading the code\u2026', 'Read the code'],
+    click_at: ['cursor', 'Waiting for approval\u2026', 'Clicked']
   };
 
   var H = S.remember ? load('hist', []) : [];
@@ -713,6 +719,7 @@
       var cv = E('canvas'); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
       cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
       host.style.visibility = '';
+      lastShot = { w: cv.width, h: cv.height, vw: W.innerWidth, vh: W.innerHeight };
       return canvasToImg(cv);
     }, function (e) { host.style.visibility = ''; throw e; });
   }
@@ -773,11 +780,11 @@
       var ready = screen.stream ? Promise.resolve(true) : askScreen(col, before, signal);
       return ready.then(function (yes) {
         if (!yes) return { response: { error: 'The user did not allow screen access. Use read_page instead, or answer without it.' }, label: 'Screen access declined' };
-        return grabFrame().then(function (im) { return { response: { ok: true, note: 'The screenshot is attached after this result.' }, image: im }; });
+        return grabFrame().then(function (im) { return { response: { ok: true, width: lastShot.w, height: lastShot.h, note: 'The screenshot is attached after this result. Use these pixel coordinates with click_at.' }, image: im }; });
       }).catch(function (e) { return { response: { error: String(e.message || e) } }; });
     }
     if (fc.name === 'list_elements') return Promise.resolve({ response: { url: location.href, elements: listElements() } });
-    if (/^(click|type_text|select_option|press_key|scroll)$/.test(fc.name)) return act(fc.name, args, col, before, signal);
+    if (/^(click|click_at|type_text|select_option|press_key|scroll|read_code)$/.test(fc.name)) return act(fc.name, args, col, before, signal);
     return Promise.resolve({ response: { error: 'Unknown tool: ' + fc.name } });
   }
 
@@ -800,61 +807,156 @@
   }
 
   // ---------- page control (every action needs approval) ----------
-  var elMap = [], allowAll = false, lastTarget = null;
+  var elMap = [], allowAll = false, lastTarget = null, lastShot = null;
   var hlBox = E('div', { className: 'hl' });
   root.appendChild(hlBox);
+  var EDITOR_SEL = '.monaco-editor, .CodeMirror, .cm-editor, .ace_editor';
+
+  function winOf(el) { return (el.ownerDocument && el.ownerDocument.defaultView) || W; }
+  // element rect in top-window coordinates (works inside same-origin iframes)
+  function absRect(el) {
+    var r = el.getBoundingClientRect(), x = r.left, y = r.top, w = winOf(el);
+    while (w && w !== W) {
+      var fe; try { fe = w.frameElement; } catch (e) { fe = null; }
+      if (!fe) break;
+      var fr = fe.getBoundingClientRect(); x += fr.left + fe.clientLeft; y += fr.top + fe.clientTop;
+      w = winOf(fe);
+    }
+    return { left: x, top: y, width: r.width, height: r.height, right: x + r.width, bottom: y + r.height };
+  }
+  function docs() {
+    var out = [D];
+    for (var i = 0; i < out.length && out.length < 12; i++) {
+      var fr = out[i].querySelectorAll('iframe,frame');
+      for (var j = 0; j < fr.length; j++) { try { var d = fr[j].contentDocument; if (d && d.body && inView(fr[j])) out.push(d); } catch (e) {} }
+    }
+    return out;
+  }
   function highlightEl(el) {
     if (!el || !el.isConnected) { hlBox.style.display = 'none'; return; }
-    var r = el.getBoundingClientRect();
+    var r = absRect(el);
     hlBox.style.display = 'block';
     hlBox.style.left = (r.left - 4) + 'px'; hlBox.style.top = (r.top - 4) + 'px';
     hlBox.style.width = (r.width + 8) + 'px'; hlBox.style.height = (r.height + 8) + 'px';
   }
-  function inView(el) { var r = el.getBoundingClientRect(); return r.bottom > 0 && r.right > 0 && r.top < W.innerHeight && r.left < W.innerWidth; }
+  function inView(el) { var r = absRect(el); return r.bottom > 0 && r.right > 0 && r.top < W.innerHeight && r.left < W.innerWidth; }
   function bringIntoView(el) { if (!inView(el)) el.scrollIntoView({ block: 'center', inline: 'nearest' }); }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
+  // ---- code editors: drive them through their own APIs ----
+  function editorAPI(c) {
+    var w = winOf(c), ed, view, ta;
+    if (c.classList.contains('CodeMirror') && c.CodeMirror) {
+      var cm = c.CodeMirror;
+      return { kind: 'CodeMirror', get: function () { return cm.getValue(); }, set: function (t) { cm.setValue(t); }, insert: function (t) { cm.replaceSelection(t); }, focus: function () { cm.focus(); } };
+    }
+    if (c.classList.contains('ace_editor')) {
+      ed = (c.env && c.env.editor) || (w.ace && w.ace.edit ? (function () { try { return w.ace.edit(c); } catch (e) { return null; } })() : null);
+      if (ed) return { kind: 'Ace', get: function () { return ed.getValue(); }, set: function (t) { ed.setValue(t, 1); }, insert: function (t) { ed.insert(t); }, focus: function () { ed.focus(); } };
+    }
+    if (c.classList.contains('monaco-editor')) {
+      var m = w.monaco, eds = m && m.editor && m.editor.getEditors ? m.editor.getEditors() : [];
+      ed = eds.filter(function (e) { var n = e.getDomNode && e.getDomNode(); return n && (n === c || c.contains(n) || n.contains(c)); })[0];
+      if (ed) return { kind: 'Monaco',
+        get: function () { return ed.getValue(); },
+        set: function (t) { ed.pushUndoStop(); ed.executeEdits('gemini', [{ range: ed.getModel().getFullModelRange(), text: t, forceMoveMarkers: true }]); ed.pushUndoStop(); },
+        insert: function (t) { ed.executeEdits('gemini', [{ range: ed.getSelection(), text: t, forceMoveMarkers: true }]); },
+        focus: function () { ed.focus(); } };
+      ta = c.querySelector('textarea');
+      if (ta) return { kind: 'Monaco', get: function () { var v = c.querySelector('.view-lines'); return v ? v.innerText : ''; }, set: null,
+        insert: function (t) { ta.focus(); insertText(ta, t); }, focus: function () { ta.focus(); } };
+    }
+    if (c.classList.contains('cm-editor')) {
+      var content = c.querySelector('.cm-content');
+      view = content && ((content.cmView && content.cmView.view) || (content.cmTile && content.cmTile.view));
+      if (view && view.dispatch) return { kind: 'CodeMirror',
+        get: function () { return view.state.doc.toString(); },
+        set: function (t) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: t } }); },
+        insert: function (t) { view.dispatch(view.state.replaceSelection(t)); },
+        focus: function () { view.focus(); } };
+      if (content) return { kind: 'CodeMirror', get: function () { return content.innerText; },
+        set: function (t) { content.focus(); winOf(c).document.execCommand('selectAll', false, null); insertText(content, t); },
+        insert: function (t) { content.focus(); insertText(content, t); }, focus: function () { content.focus(); } };
+    }
+    return null;
+  }
+  function isEditor(el) { return el && el.matches && el.matches(EDITOR_SEL); }
+  function insertText(el, t) {
+    var d = el.ownerDocument;
+    var ok = false; try { ok = d.execCommand('insertText', false, t); } catch (e) {}
+    return ok;
+  }
+
   function labelOf(el) {
     var t = el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || '';
-    if (!t && el.tagName !== 'SELECT') t = el.innerText || '';
+    if (!t && el.tagName !== 'SELECT' && !isEditor(el)) t = el.innerText || '';
     if (!t) t = el.getAttribute('placeholder') || el.title || el.getAttribute('alt') || '';
-    if (!t && el.type !== 'password' && /^(INPUT)$/.test(el.tagName) && /submit|button|reset/.test(el.type)) t = el.value;
-    if (!t) { var img = el.querySelector && el.querySelector('img[alt],svg[aria-label]'); if (img) t = img.getAttribute('alt') || img.getAttribute('aria-label'); }
-    if (!t) t = el.name || el.id || '';
+    if (!t && el.tagName === 'INPUT' && /submit|button|reset/.test(el.type)) t = el.value;
+    if (!t) { var img = el.querySelector && el.querySelector('img[alt],svg[aria-label],[aria-label]'); if (img) t = img.getAttribute('alt') || img.getAttribute('aria-label'); }
+    if (!t) t = el.name || el.id || (typeof el.className === 'string' ? el.className.split(' ')[0] : '') || '';
     return t.replace(/\s+/g, ' ').trim().slice(0, 80);
   }
   function kindOf(el) {
+    if (isEditor(el)) return 'code editor';
     var tag = el.tagName, role = el.getAttribute('role'), type = (el.getAttribute('type') || 'text').toLowerCase();
     if (tag === 'A') return 'link';
     if (tag === 'BUTTON' || role === 'button' || tag === 'SUMMARY') return 'button';
     if (tag === 'SELECT') return 'dropdown';
     if (tag === 'TEXTAREA' || el.isContentEditable) return 'text box';
     if (tag === 'INPUT') return /checkbox|radio/.test(type) ? type : /submit|button|reset/.test(type) ? 'button' : type + ' field';
+    if (el.__gqClick || el.hasAttribute('onclick')) return 'clickable';
     return role || tag.toLowerCase();
   }
   function isSecret(el) {
+    if (isEditor(el)) return false;
     var ac = (el.getAttribute('autocomplete') || '').toLowerCase(), nm = ((el.name || '') + ' ' + (el.id || '')).toLowerCase();
     return el.type === 'password' || /cc-|card|current-password|new-password|one-time-code/.test(ac) || /passw|cvv|cvc|card.?num|ssn/.test(nm);
   }
+  function visibleEl(el) {
+    if (el.disabled || !inView(el)) return false;
+    var r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
+    var cs = winOf(el).getComputedStyle(el); return cs.visibility !== 'hidden' && cs.opacity !== '0';
+  }
+  var CTRL_SEL = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]';
+
   function listElements() {
     elMap = [];
-    var sel = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true]';
-    var nodes = D.querySelectorAll(sel), lines = [];
-    for (var i = 0; i < nodes.length && elMap.length < 150; i++) {
-      var el = nodes[i];
-      if (el.disabled || !inView(el)) continue;
-      var r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
-      var cs = W.getComputedStyle(el); if (cs.visibility === 'hidden' || cs.opacity === '0') continue;
+    var lines = [], seen = new Set();
+    function add(el) {
+      if (seen.has(el) || elMap.length >= 160) return;
+      seen.add(el);
       var id = elMap.push(el) - 1, kind = kindOf(el), extra = '';
-      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      if (kind === 'code editor') {
+        var api = editorAPI(el), code = api ? api.get() : '';
+        extra = (api ? api.kind : 'editor') + ', ' + code.split('\n').length + ' lines; use read_code to read it';
+      } else if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
         if (/checkbox|radio/.test(el.type)) extra = el.checked ? 'checked' : 'unchecked';
         else if (el.value) extra = 'value: ' + (isSecret(el) ? '(hidden)' : JSON.stringify(el.value.slice(0, 60)));
       } else if (el.tagName === 'SELECT') {
         extra = 'selected: ' + JSON.stringify((el.options[el.selectedIndex] || {}).text || '') + ', options: ' +
           Array.prototype.slice.call(el.options, 0, 12).map(function (o) { return JSON.stringify(o.text.trim()); }).join(', ');
       } else if (el.tagName === 'A') extra = (el.getAttribute('href') || '').slice(0, 80);
+      if (winOf(el) !== W) extra += (extra ? '; ' : '') + 'inside a frame';
       lines.push('[' + id + '] ' + kind + ' ' + JSON.stringify(labelOf(el)) + (extra ? ' (' + extra + ')' : ''));
     }
+    docs().forEach(function (doc) {
+      var eds = doc.querySelectorAll(EDITOR_SEL), i;
+      for (i = 0; i < eds.length; i++) if (visibleEl(eds[i]) && !(eds[i].parentElement && eds[i].parentElement.closest(EDITOR_SEL))) add(eds[i]);
+      var nodes = doc.querySelectorAll(CTRL_SEL);
+      for (i = 0; i < nodes.length; i++) { var el = nodes[i]; if (el.closest(EDITOR_SEL) || !visibleEl(el)) continue; add(el); }
+      // things that act like buttons without being buttons (cursor: pointer)
+      var all = doc.body ? doc.body.getElementsByTagName('*') : [], n = 0;
+      for (i = 0; i < all.length && n < 5000; i++, n++) {
+        var x = all[i];
+        if (seen.has(x) || x.closest(EDITOR_SEL) || /^(HTML|BODY|SCRIPT|STYLE|PATH|G|svg)$/i.test(x.tagName)) continue;
+        var cs = winOf(x).getComputedStyle(x);
+        if (cs.cursor !== 'pointer') continue;
+        var p = x.parentElement; if (p && winOf(p).getComputedStyle(p).cursor === 'pointer') continue;   // parent is the real target
+        if (x.querySelector(CTRL_SEL)) continue;
+        if (!visibleEl(x)) continue;
+        x.__gqClick = true; add(x);
+      }
+    });
     return lines.join('\n') || '(no interactive elements visible; try scrolling)';
   }
 
@@ -876,42 +978,98 @@
     });
   }
 
-  function fire(el, type, Ctor, init) { el.dispatchEvent(new (Ctor || Event)(type, Object.assign({ bubbles: true, cancelable: true, composed: true }, init || {}))); }
+  function fire(el, type, ctorName, init) {
+    var w = winOf(el), C = (ctorName && w[ctorName]) || w.Event;
+    el.dispatchEvent(new C(type, Object.assign({ bubbles: true, cancelable: true, composed: true }, init || {})));
+  }
   function setValue(el, v) {
-    var proto = el.tagName === 'TEXTAREA' ? W.HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? W.HTMLSelectElement.prototype : W.HTMLInputElement.prototype;
+    var w = winOf(el);
+    var proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? w.HTMLSelectElement.prototype : w.HTMLInputElement.prototype;
     var d = Object.getOwnPropertyDescriptor(proto, 'value');
     if (d && d.set) d.set.call(el, v); else el.value = v;   // native setter so React/Vue notice
-    fire(el, 'input', W.InputEvent || Event); fire(el, 'change');
+    fire(el, 'input', 'InputEvent', { inputType: 'insertText', data: v }); fire(el, 'change');
   }
-  function doClick(el) {
-    var r = el.getBoundingClientRect(), init = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, view: W };
-    if (W.PointerEvent) fire(el, 'pointerdown', W.PointerEvent, init);
-    fire(el, 'mousedown', W.MouseEvent, init);
-    if (el.focus) el.focus({ preventScroll: true });
-    if (W.PointerEvent) fire(el, 'pointerup', W.PointerEvent, init);
-    fire(el, 'mouseup', W.MouseEvent, init);
-    el.click();
+  function doClick(el, pt) {
+    var r = el.getBoundingClientRect();
+    var init = { clientX: pt ? pt.x : r.left + r.width / 2, clientY: pt ? pt.y : r.top + r.height / 2, button: 0, buttons: 1, view: winOf(el) };
+    fire(el, 'pointerover', 'PointerEvent', init); fire(el, 'mouseover', 'MouseEvent', init);
+    fire(el, 'pointerdown', 'PointerEvent', init); fire(el, 'mousedown', 'MouseEvent', init);
+    if (el.focus) try { el.focus({ preventScroll: true }); } catch (e) {}
+    init.buttons = 0;
+    fire(el, 'pointerup', 'PointerEvent', init); fire(el, 'mouseup', 'MouseEvent', init);
+    if (typeof el.click === 'function') el.click(); else fire(el, 'click', 'MouseEvent', init);
   }
   function keyInit(key) {
-    var code = key.length === 1 ? (/[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : /\d/.test(key) ? 'Digit' + key : '') : key;
-    return { key: key, code: code, keyCode: { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ' ': 32 }[key] || 0 };
+    var code = key.length === 1 ? (/[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : /\d/.test(key) ? 'Digit' + key : key === ' ' ? 'Space' : '') : key;
+    return { key: key, code: code, keyCode: { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ' ': 32 }[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0) };
   }
   function doKey(el, key) {
     var init = keyInit(key);
-    fire(el, 'keydown', W.KeyboardEvent, init); fire(el, 'keypress', W.KeyboardEvent, init); fire(el, 'keyup', W.KeyboardEvent, init);
+    fire(el, 'keydown', 'KeyboardEvent', init); fire(el, 'keypress', 'KeyboardEvent', init); fire(el, 'keyup', 'KeyboardEvent', init);
     // synthetic key events don't trigger browser defaults, so do the common ones by hand
-    if (key === 'Enter' && el.form && /INPUT/.test(el.tagName)) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
+    if (key === 'Enter' && el.form && el.tagName === 'INPUT') { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
     if (key === 'Tab') {
-      var f = Array.prototype.filter.call(D.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])'), function (x) { return !x.disabled && x.offsetParent; });
+      var f = Array.prototype.filter.call(el.ownerDocument.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])'), function (x) { return !x.disabled && x.offsetParent; });
       var i = f.indexOf(el); if (f[i + 1]) { f[i + 1].focus(); lastTarget = f[i + 1]; }
     }
   }
+  // Type into anything: editors via API, inputs via insertText (falls back to the native setter), others via key events.
+  function typeInto(el, text, clear) {
+    if (isEditor(el)) {
+      var api = editorAPI(el);
+      if (!api) return 'Could not reach this code editor.';
+      api.focus();
+      if (clear && api.set) api.set(text); else api.insert(text);
+      return clear && !api.set ? 'Could not clear the editor, so the text was inserted at the cursor.' : '';
+    }
+    el.focus({ preventScroll: true });
+    var d = el.ownerDocument;
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      var want = (clear ? '' : el.value) + text;
+      if (clear) el.select(); else { try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+      insertText(el, text);
+      if (el.value !== want) setValue(el, want);
+      return '';
+    }
+    if (el.isContentEditable) {
+      if (clear) d.execCommand('selectAll', false, null);
+      if (!insertText(el, text)) { el.textContent = (clear ? '' : el.textContent) + text; fire(el, 'input', 'InputEvent'); }
+      return '';
+    }
+    // not a text field: send key presses one by one (for games and custom widgets)
+    for (var i = 0; i < text.length; i++) doKey(el, text[i] === '\n' ? 'Enter' : text[i]);
+    return 'This element is not a text field, so key presses were sent instead.';
+  }
 
   function act(name, args, col, before, signal) {
-    var el = null;
-    if (args.id != null) {
+    var el = null, pt = null;
+    if (name === 'click_at') {
+      if (!lastShot) return Promise.resolve({ response: { error: 'No screenshot yet. Call look_at_screen first.' } });
+      var vx = args.x / lastShot.w * lastShot.vw, vy = args.y / lastShot.h * lastShot.vh;
+      host.style.visibility = 'hidden';
+      el = D.elementFromPoint(vx, vy);
+      // descend into same-origin iframes
+      var fx = vx, fy = vy;
+      while (el && /^(IFRAME|FRAME)$/.test(el.tagName)) {
+        var idoc; try { idoc = el.contentDocument; } catch (e) { idoc = null; }
+        if (!idoc) break;
+        var fr = el.getBoundingClientRect(); fx -= fr.left + el.clientLeft; fy -= fr.top + el.clientTop;
+        el = idoc.elementFromPoint(fx, fy);
+      }
+      host.style.visibility = '';
+      if (!el) return Promise.resolve({ response: { error: 'Nothing at that point.' } });
+      pt = { x: fx, y: fy };
+      name = 'click';
+    } else if (args.id != null) {
       el = elMap[args.id];
       if (!el || !el.isConnected) return Promise.resolve({ response: { error: 'No element with id ' + args.id + ' (the page may have changed). Call list_elements again.' } });
+    }
+    if (name === 'read_code') {
+      var target = el || docs().map(function (d) { return d.querySelector(EDITOR_SEL); }).filter(Boolean)[0];
+      if (!target || !isEditor(target)) return Promise.resolve({ response: { error: 'No code editor found. Call list_elements to find one.' } });
+      var api = editorAPI(target);
+      var code = api ? api.get() : target.innerText;
+      return Promise.resolve({ response: { editor: api ? api.kind : 'unknown', code: code.slice(0, 60000) } });
     }
     if (name === 'scroll') {
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -920,32 +1078,34 @@
       else W.scrollBy({ top: (args.direction === 'up' ? -1 : 1) * W.innerHeight * 0.8, behavior: 'smooth' });
       return wait(500).then(function () { return { response: { ok: true, scrollY: Math.round(W.scrollY), pageHeight: D.documentElement.scrollHeight } }; });
     }
+    if (!el && name === 'type_text') {
+      var focused = D.activeElement && D.activeElement !== host && D.activeElement !== D.body ? D.activeElement : lastTarget;
+      if (focused) el = focused;
+    }
     if (!el && name !== 'press_key') return Promise.resolve({ response: { error: 'An element id is required. Call list_elements first.' } });
     var lbl = el ? labelOf(el) : '', kind = el ? kindOf(el) : '', desc = D.createDocumentFragment(), done = '';
-    function d(a, b, c) { desc.appendChild(T(a)); if (b) desc.appendChild(E('b', null, [b])); if (c) desc.appendChild(T(c)); }
-    if (name === 'click') { d('Click the ' + kind + ' ', lbl ? '“' + lbl + '”' : '(unlabeled)', el.tagName === 'A' && el.target !== '_blank' && el.href && el.href.split('#')[0] !== location.href.split('#')[0] ? ' (opens another page and closes this chat)' : ''); done = 'Clicked “' + (lbl || kind) + '”'; }
-    else if (name === 'type_text') {
+    function dd(a, b, c) { desc.appendChild(T(a)); if (b) desc.appendChild(E('b', null, [b])); if (c) desc.appendChild(T(c)); }
+    var lblq = lbl ? ' “' + lbl + '”' : '';
+    if (name === 'click') {
+      var leaves = el.closest && el.closest('a[href]'), a = leaves && leaves.target !== '_blank' && leaves.href && leaves.href.split('#')[0] !== location.href.split('#')[0];
+      dd('Click the ' + kind + ' ', lbl ? '“' + lbl + '”' : '(unlabeled)', a ? ' (opens another page and closes this chat)' : '');
+      done = 'Clicked “' + (lbl || kind) + '”';
+    } else if (name === 'type_text') {
       if (isSecret(el)) return Promise.resolve({ response: { error: 'Typing into password, payment or security-code fields is not allowed. Ask the user to fill it in.' } });
-      d('Type ', '“' + String(args.text).slice(0, 120) + (String(args.text).length > 120 ? '…' : '') + '”', ' into the ' + kind + (lbl ? ' “' + lbl + '”' : '') + (args.submit ? ', then press Enter' : ''));
-      done = 'Typed into “' + (lbl || kind) + '”';
-    }
-    else if (name === 'select_option') { d('Choose ', '“' + args.option + '”', ' in the dropdown' + (lbl ? ' “' + lbl + '”' : '')); done = 'Chose “' + args.option + '”'; }
-    else if (name === 'press_key') { d('Press ', args.key, el ? ' on the ' + kind + (lbl ? ' “' + lbl + '”' : '') : ''); done = 'Pressed ' + args.key; }
+      var tx = String(args.text), short = tx.length > 140 ? tx.slice(0, 140) + '… (' + tx.split('\n').length + ' lines)' : tx;
+      dd(args.clear !== false ? (isEditor(el) ? 'Replace the code in the ' : 'Type ') : 'Insert ', isEditor(el) && args.clear !== false ? null : '“' + short + '”',
+        isEditor(el) && args.clear !== false ? kind + lblq + ' with: ' : ' into the ' + kind + lblq + (args.submit ? ', then press Enter' : ''));
+      if (isEditor(el) && args.clear !== false) desc.appendChild(E('b', null, ['“' + short + '”']));
+      done = (isEditor(el) ? 'Edited the code' : 'Typed into “' + (lbl || kind) + '”');
+    } else if (name === 'select_option') { dd('Choose ', '“' + args.option + '”', ' in the dropdown' + lblq); done = 'Chose “' + args.option + '”'; }
+    else if (name === 'press_key') { dd('Press ', args.key, el ? ' on the ' + kind + lblq : ''); done = 'Pressed ' + args.key; }
 
     return approve(desc, el, col, before, signal).then(function (yes) {
       if (!yes) return { response: { error: 'The user denied this action. Do not try it again unless they ask.' }, label: 'Denied' };
+      var extraNote = '';
       try {
-        if (name === 'click') doClick(el);
-        else if (name === 'type_text') {
-          el.focus({ preventScroll: true });
-          var text = String(args.text), clear = args.clear !== false;
-          if (el.isContentEditable) {
-            if (clear) D.execCommand('selectAll', false, null);
-            if (!D.execCommand('insertText', false, text)) el.textContent = (clear ? '' : el.textContent) + text;
-            fire(el, 'input', W.InputEvent || Event);
-          } else setValue(el, (clear ? '' : el.value) + text);
-          if (args.submit) doKey(el, 'Enter');
-        }
+        if (name === 'click') doClick(el, pt);
+        else if (name === 'type_text') { extraNote = typeInto(el, String(args.text), args.clear !== false); if (args.submit) doKey(isEditor(el) ? (el.querySelector('textarea,[contenteditable]') || el) : el, 'Enter'); }
         else if (name === 'select_option') {
           var want = String(args.option).toLowerCase().trim(), opt = null;
           Array.prototype.forEach.call(el.options || [], function (o) { if (!opt && (o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)) opt = o; });
@@ -961,7 +1121,11 @@
       } catch (e) { highlightEl(null); return { response: { error: 'Action failed: ' + (e.message || e) } }; }
       return wait(600).then(function () {
         highlightEl(null);
-        return { response: { ok: true, title: D.title, url: location.href, note: 'Done. Check the page (read_page or list_elements) if you need to confirm the result.' }, label: done };
+        var res = { ok: true, title: D.title, url: location.href };
+        if (name === 'type_text' && !isEditor(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) res.valueNow = el.value.slice(0, 200);
+        if (name === 'type_text' && isEditor(el)) { var ap = editorAPI(el); if (ap) res.codeNow = ap.get().slice(0, 400); }
+        if (extraNote) res.note = extraNote;
+        return { response: res, label: done };
       });
     });
   }
