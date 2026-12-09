@@ -36,7 +36,7 @@
   S.control = S.control !== false;
   function saveS() { save('settings', S); }
 
-  var TOOL_SYS = 'You are an assistant in a panel on top of the web page the user is viewing. You have tools: read_page (text of the page), ' +
+  var TOOL_SYS = 'You are an assistant running INSIDE the user\'s web browser, in a panel on top of the page they have open right now. You are already on that page, in their logged-in session, so you DO have access to it (including school portals like Canvas). Never say you lack access to their device, browser, accounts or page. You have tools: read_page (text of the page), ' +
     'get_selection (text the user highlighted) and look_at_screen (a screenshot of what they see). When the user refers to "this", "here", ' +
     'the page, their screen, or anything they are looking at, call a tool instead of asking them to paste or send a screenshot. ' +
     'Prefer read_page for text; use look_at_screen for visual things (images, layout, games, video, charts, colors) or when text is not enough.';
@@ -57,8 +57,10 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.7';
-  var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|navigate|sign in|log in|search for)\b/i;
+  var VERSION = '3.8';
+  var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|go into|navigate|sign in|log in|search|find|look (at|for|in)|show me|bring up|pull up|switch to|do (it|this|that|my)|complete|finish|answer (it|this|the)|put|add|delete|remove|change|edit|fix (it|this|the|my)|turn in|upload|download|reply)\b/i;
+  // replies that mean the model forgot it has tools
+  var REFUSE_RE = /(I wish I could|I (can(no|\u2019|')t|am unable to|\u2019m unable to|'m unable to|am not able to|\u2019m not able to|'m not able to|do(n\u2019|n')t have (the ability|access|a way))|as an AI|(not|unable to) (click|type|interact|access|browse|control|see your)|(personal device|your device|your accounts?|log in yourself))/i;
   var TOOLS = [{ functionDeclarations: [
     { name: 'read_page', description: 'Read the text of the web page the user is currently viewing.',
       parameters: { type: 'object', properties: { scope: { type: 'string', enum: ['visible', 'full'], description: '"visible" = only what is on screen now, "full" = the whole page' } }, required: ['scope'] } },
@@ -1422,7 +1424,7 @@
     if (useTools) {
       var decl = TOOLS[0].functionDeclarations.concat(S.control ? CONTROL_TOOLS : []);
       body.tools = [{ functionDeclarations: decl }];
-      sys = TOOL_SYS + (S.control ? CONTROL_SYS : '') + (sys ? '\n\n' + sys : '');
+      sys = TOOL_SYS + (S.control ? CONTROL_SYS : '') + '\n\nThe user is on this page right now: ' + (D.title || '(untitled)') + ' \u2014 ' + location.href + (sys ? '\n\n' + sys : '');
       // the user asked for an action: make the model start by calling a tool instead of replying that it can't
       if (force) body.toolConfig = { functionCallingConfig: { mode: 'ANY' } };
     }
@@ -1464,7 +1466,7 @@
     var myCtrl = ctrl = new AbortController();
     var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0;
     var lastQ = ''; for (var qi = H.length - 1; qi >= 0; qi--) if (isRealUser(H[qi])) { lastQ = textOf({ parts: H[qi].parts.filter(function (p) { return p.text && !isCtx(p.text); }) }); break; }
-    var wantsAction = S.tools && S.control && ACTION_RE.test(lastQ);
+    var wantsAction = S.tools && S.control && ACTION_RE.test(lastQ), forced = false;
     var shell = modelShell(), bb = shell.bb;
     var think = E('div', { className: 'think' }, [E('i'), E('i'), E('i')]), status = E('div', { className: 'st' });
     bb.appendChild(think); shell.col.appendChild(status);
@@ -1554,6 +1556,12 @@
             think.style.display = ''; if (!shown) { bb.textContent = ''; bb.appendChild(think); }
             tries = 0; attempt();
           });
+        }
+        if (!rCalls.length && round === 0 && useTools && !forced && rText.length < 2500 && REFUSE_RE.test(rText)) {
+          forced = true; wantsAction = true;            // it forgot it has tools: retry, and this time it must use one
+          rText = ''; draw = null; bb.textContent = ''; bb.appendChild(think);
+          status.textContent = 'Using its page tools\u2026';
+          attempt(); return;
         }
         if (!rText && !shown) rText = '*[Empty response]*';
         if (rText) { var tp2 = { text: rText }; if (rSig) tp2.thoughtSignature = rSig; H.push({ role: 'model', parts: [tp2], _m: used }); }
