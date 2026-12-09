@@ -40,7 +40,7 @@
     'get_selection (text the user highlighted) and look_at_screen (a screenshot of what they see). When the user refers to "this", "here", ' +
     'the page, their screen, or anything they are looking at, call a tool instead of asking them to paste or send a screenshot. ' +
     'Prefer read_page for text; use look_at_screen for visual things (images, layout, games, video, charts, colors) or when text is not enough.';
-  var CONTROL_SYS = ' You can also act on the page for the user: call list_elements to get element ids, then click, type_text, select_option, press_key or scroll. ' +
+  var CONTROL_SYS = ' You CAN click, type and press keys on this page through your tools; never tell the user you are unable to interact with the page or to do it themselves. You can act on the page for the user: call list_elements to get element ids, then click, type_text, select_option, press_key or scroll. ' +
     'For code editors (shown as "code editor"), call read_code first, then type_text with clear:true and the complete new code. If something you need is not listed, use look_at_screen and click_at. ' +
     'Every action (except scrolling) asks the user for approval first; if they deny one, do not retry it unless they ask. Work step by step and check ' +
     'the result (read_page or list_elements) after actions that change the page. Clicking a link that opens a different page closes this chat, so say so first. ' +
@@ -57,6 +57,8 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
+  var VERSION = '3.3';
+  var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|navigate|sign in|log in|search for)\b/i;
   var TOOLS = [{ functionDeclarations: [
     { name: 'read_page', description: 'Read the text of the web page the user is currently viewing.',
       parameters: { type: 'object', properties: { scope: { type: 'string', enum: ['visible', 'full'], description: '"visible" = only what is on screen now, "full" = the whole page' } }, required: ['scope'] } },
@@ -548,7 +550,8 @@
     E('div', { className: 'lbl' }, ['Custom instructions']), sysIn,
     toggleRow('Remember chat on this site', S.remember, function (v) { S.remember = v; saveS(); persist(); }),
     toggleRow('Let Gemini use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
-    toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); })
+    toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); }),
+    E('div', { className: 'lbl', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, ['Version ' + VERSION])
   ])])]);
 
   var log = E('div', { className: 'log' });
@@ -1313,12 +1316,14 @@
     });
   }
 
-  function stream(model, signal, h, useTools) {
+  function stream(model, signal, h, useTools, force) {
     var body = { contents: apiContents() }, sys = S.sys.trim();
     if (useTools) {
       var decl = TOOLS[0].functionDeclarations.concat(S.control ? CONTROL_TOOLS : []);
       body.tools = [{ functionDeclarations: decl }];
       sys = TOOL_SYS + (S.control ? CONTROL_SYS : '') + (sys ? '\n\n' + sys : '');
+      // the user asked for an action: make the model start by calling a tool instead of replying that it can't
+      if (force) body.toolConfig = { functionCallingConfig: { mode: 'ANY' } };
     }
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
     return apiFetch('models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
@@ -1357,6 +1362,8 @@
     setBusy(true);
     var myCtrl = ctrl = new AbortController();
     var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0;
+    var lastQ = ''; for (var qi = H.length - 1; qi >= 0; qi--) if (isRealUser(H[qi])) { lastQ = textOf({ parts: H[qi].parts.filter(function (p) { return p.text && !isCtx(p.text); }) }); break; }
+    var wantsAction = S.tools && S.control && ACTION_RE.test(lastQ);
     var shell = modelShell(), bb = shell.bb;
     var think = E('div', { className: 'think' }, [E('i'), E('i'), E('i')]), status = E('div', { className: 'st' });
     bb.appendChild(think); shell.col.appendChild(status);
@@ -1431,7 +1438,7 @@
     function attempt() {
       if (myCtrl.signal.aborted) return endRun(disp() ? 'stopped' : null);
       rText = ''; rSig = null; rCalls = []; used = models[mi];
-      stream(used, myCtrl.signal, h, useTools).then(function () {
+      stream(used, myCtrl.signal, h, useTools, wantsAction && round === 0).then(function () {
         if (rCalls.length && round < 8) {
           var parts = [];
           if (rText) { var tp = { text: rText }; if (rSig) tp.thoughtSignature = rSig; parts.push(tp); }
@@ -1454,7 +1461,8 @@
       }).catch(function (e) {
         if (e.name === 'AbortError') return endRun(disp() ? 'stopped' : null);
         var st = e.status, msg = e.message || String(e), retryable = st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
-        if (!rText && st === 400 && useTools && /function|tool/i.test(msg)) { useTools = false; status.textContent = 'This model can’t use tools; answering without them…'; attempt(); return; }
+        if (!rText && st === 400 && wantsAction && round === 0 && /tool_?config|function_?calling|mode/i.test(msg)) { wantsAction = false; attempt(); return; }
+        if (!rText && st === 400 && useTools && /function|tool/i.test(msg)) { useTools = false; note('The model ' + used.replace(/^gemini-/, '') + ' can\u2019t use tools, so it can\u2019t see or control the page. Pick a Flash model from the menu.'); status.textContent = 'This model can’t use tools; answering without them…'; attempt(); return; }
         if (!rText && retryable && tries < 2) { tries++; status.textContent = 'Busy, retrying…'; setTimeout(attempt, 1200 * tries); return; }
         if (!rText && (retryable || st === 404 || (st === 400 && /model/i.test(msg))) && mi < models.length - 1) {
           mi++; tries = 0; status.textContent = 'Trying ' + models[mi].replace(/^gemini-/, '') + '…'; attempt(); return;
