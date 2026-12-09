@@ -34,6 +34,7 @@
   S.remember = S.remember !== false;
   S.tools = S.tools !== false;
   S.control = S.control !== false;
+  S.persist = S.persist !== false;
   function saveS() { save('settings', S); }
 
   var TOOL_SYS = 'You are an assistant running INSIDE the user\'s web browser, in a panel on top of the page they have open right now. You are already on that page, in their logged-in session, so you DO have access to it (including school portals like Canvas). Never say you lack access to their device, browser, accounts or page. You have tools: read_page (text of the page), ' +
@@ -43,7 +44,7 @@
   var CONTROL_SYS = ' You CAN click, type and press keys on this page through your tools; never tell the user you are unable to interact with the page or to do it themselves. You can act on the page for the user: call list_elements to get element ids, then click, type_text, select_option, press_key or scroll. ' +
     'For code editors (shown as "code editor"), call read_code first, then type_text with clear:true and the complete new code. If something you need is not listed, use look_at_screen and click_at. ' +
     'Every action (except scrolling) asks the user for approval first; if they deny one, do not retry it unless they ask. Work step by step and check ' +
-    'the result (read_page or list_elements) after actions that change the page. Clicking a link that opens a different page closes this chat, so say so first. ' +
+    'the result (read_page or list_elements) after actions that change the page. {NAV}' +
     'Never type passwords, payment details or other secrets, and never submit purchases, payments, posts or messages unless the user clearly asked for exactly that.';
   var CONTROL_TOOLS = [
     { name: 'list_elements', description: 'List the interactive elements (buttons, links, inputs, dropdowns, checkboxes) visible on screen, each with an id for the action tools. Ids change when the page changes.' },
@@ -57,7 +58,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.8';
+  var VERSION = '3.9';
   var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|go into|navigate|sign in|log in|search|find|look (at|for|in)|show me|bring up|pull up|switch to|do (it|this|that|my)|complete|finish|answer (it|this|the)|put|add|delete|remove|change|edit|fix (it|this|the|my)|turn in|upload|download|reply)\b/i;
   // replies that mean the model forgot it has tools
   var REFUSE_RE = /(I wish I could|I (can(no|\u2019|')t|am unable to|\u2019m unable to|'m unable to|am not able to|\u2019m not able to|'m not able to|do(n\u2019|n')t have (the ability|access|a way))|as an AI|(not|unable to) (click|type|interact|access|browse|control|see your)|(personal device|your device|your accounts?|log in yourself))/i;
@@ -560,7 +561,7 @@
   var minBtn = ibtn('minus', 'Minimize'), xBtn = ibtn('x', 'Hide (chat is kept)', 'x');
   var header = E('div', { className: 'hd' }, [logo(), E('span', { className: 'ti' }, ['Gemini']), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
 
-  var remRow, ctlRow, themeRow;
+  var remRow, ctlRow, themeRow, persistRow;
   var resetBtn = E('button', { className: 'btn danger', type: 'button', textContent: 'Reset this site' });
   resetBtn.title = 'Clear the chat, settings, size and position saved for this site';
   var resetArm = 0;
@@ -585,6 +586,7 @@
     E('div', { className: 'lbl' }, ['Custom instructions']), sysIn,
     remRow = toggleRow('Remember chat on this site', S.remember, function (v) { S.remember = v; saveS(); persist(); }),
     ctlRow = toggleRow('Let Gemini use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
+    persistRow = toggleRow('Stay open when the page changes', S.persist, function (v) { S.persist = v; saveS(); if (v) startPersist(); }),
     themeRow = toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); }),
     E('div', { className: 'vr' }, [E('span', { className: 'lbl', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, ['Version ' + VERSION]), resetBtn])
   ])])]);
@@ -689,9 +691,9 @@
     if (busy && ctrl) { var c = ctrl; ctrl = null; setBusy(false); c.abort(); }
     stopShare();
     ['settings', 'hist', 'pos', 'size'].forEach(function (k) { try { if (LS) LS.removeItem('gq_' + k); } catch (e) {} });
-    S = { model: 'auto', sys: '', theme: 'dark', remember: true, tools: true, control: true };
+    S = { model: 'auto', sys: '', theme: 'dark', remember: true, tools: true, control: true, persist: true };
     H = []; allowAll = false; pendingImgs = []; selText = ''; lastPrompt = '';
-    sysIn.value = ''; remRow.cb.checked = true; ctlRow.cb.checked = true; themeRow.cb.checked = false;
+    sysIn.value = ''; remRow.cb.checked = true; ctlRow.cb.checked = true; persistRow.cb.checked = true; themeRow.cb.checked = false;
     panel.classList.remove('light'); panel.classList.add('dark');
     toolsBtn.classList.add('on'); toolsBtn.title = 'Screen reading on'; toolsBtn.setAttribute('aria-label', toolsBtn.title);
     fillModels();
@@ -837,7 +839,8 @@
   // ---------- page reading ----------
   function visibleText() {
     var out = [], n = 0, vw = W.innerWidth, vh = W.innerHeight, lastEl = null, ok = false, node, cur = '';
-    var tw = D.createTreeWalker(D.body || D.documentElement, NodeFilter.SHOW_TEXT, null);
+    var pd = PD(); if (!pd) return '(the page is on another site, so its text can\u2019t be read; use look_at_screen)';
+    var tw = pd.createTreeWalker(pd.body || pd.documentElement, NodeFilter.SHOW_TEXT, null);
     while ((node = tw.nextNode())) {
       var el = node.parentElement, t = node.nodeValue;
       if (!el || !t.trim() || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
@@ -845,7 +848,7 @@
         lastEl = el;
         var r = el.getBoundingClientRect(), cs;
         ok = r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw &&
-          (cs = W.getComputedStyle(el)).visibility !== 'hidden' && cs.opacity !== '0';
+          (cs = winOf(el).getComputedStyle(el)).visibility !== 'hidden' && cs.opacity !== '0';
         if (cur) { out.push(cur); cur = ''; }
       }
       if (!ok) continue;
@@ -856,7 +859,7 @@
     if (cur) out.push(cur);
     return out.join('\n');
   }
-  function fullText() { return ((D.body && D.body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 40000); }
+  function fullText() { var pd = PD(); if (!pd) return '(the page is on another site, so its text can\u2019t be read; use look_at_screen)'; return ((pd.body && pd.body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 40000); }
 
   function askScreen(col, before, signal) {
     return new Promise(function (res) {
@@ -876,10 +879,10 @@
     var fc = call.functionCall, args = fc.args || {};
     if (fc.name === 'read_page') {
       var full = args.scope === 'full';
-      return Promise.resolve({ response: { title: D.title, url: location.href, scope: full ? 'full' : 'visible', text: (full ? fullText() : visibleText()) || '(no readable text)' } });
+      return Promise.resolve({ response: { title: pageTitle(), url: pageURL(), scope: full ? 'full' : 'visible', text: (full ? fullText() : visibleText()) || '(no readable text)' } });
     }
     if (fc.name === 'get_selection') {
-      var s = String(W.getSelection ? W.getSelection() : '').trim() || pageSel;
+      var s = pageSelection() || pageSel;
       return Promise.resolve({ response: { text: s || '(nothing is highlighted)' } });
     }
     if (fc.name === 'look_at_screen') {
@@ -889,7 +892,7 @@
         return grabFrame().then(function (im) { return { response: { ok: true, width: lastShot.w, height: lastShot.h, note: 'The screenshot is attached after this result. Use these pixel coordinates with click_at.' }, image: im }; });
       }).catch(function (e) { return { response: { error: String(e.message || e) } }; });
     }
-    if (fc.name === 'list_elements') return Promise.resolve({ response: { url: location.href, elements: listElements() } });
+    if (fc.name === 'list_elements') return Promise.resolve({ response: { url: pageURL(), elements: listElements() } });
     if (/^(click|click_at|type_text|select_option|press_key|scroll|read_code)$/.test(fc.name)) return act(fc.name, args, col, before, signal);
     return Promise.resolve({ response: { error: 'Unknown tool: ' + fc.name } });
   }
@@ -912,6 +915,80 @@
     root.appendChild(lb);
   }
 
+  // ---------- stay open across page changes ----------
+  // The site is reopened inside a full-screen same-origin frame; links, redirects and form posts then
+  // only change the frame, so this script (and the chat) keeps running on top.
+  var frameEl = null, frameLoads = 0, navigating = false;
+  function PD() {                       // the page's document (null if the frame is on another site)
+    if (!frameEl) return D;
+    try { var d = frameEl.contentDocument; if (d && d.documentElement) return d; } catch (e) {}
+    return null;
+  }
+  function PW() { if (!frameEl) return W; try { var w = frameEl.contentWindow; void w.document; return w; } catch (e) { return null; } }
+  function pageTitle() { var d = PD(); return (d ? d.title : D.title) || '(untitled)'; }
+  function pageURL() { var w = PW(); try { return w ? w.location.href : '(a page on another site)'; } catch (e) { return '(a page on another site)'; } }
+  function pageSelection() { var w = PW(); try { return w && w.getSelection ? String(w.getSelection()).trim() : ''; } catch (e) { return ''; } }
+
+  function onFrameLoad() {
+    frameLoads++; navigating = false;
+    var d = PD(), w = PW();
+    if (!d || !w) { D.title = 'Another site'; return; }
+    try { if (w.location.href !== 'about:blank') history.replaceState(history.state, '', w.location.href); } catch (e) {}
+    D.title = d.title || D.title;
+    try {
+      new (w.MutationObserver)(function () { D.title = d.title || D.title; }).observe(d.querySelector('title') || d.head || d.documentElement, { childList: true, subtree: true, characterData: true });
+    } catch (e) {}
+    w.addEventListener('beforeunload', function () { navigating = true; });
+    w.addEventListener('pagehide', function () { navigating = true; });
+    // links/forms that would replace the whole tab now stay inside the frame
+    function retarget(e) { var t = e.target && e.target.closest && e.target.closest('a[target],form[target]'); if (t && /^_(top|parent)$/i.test(t.getAttribute('target'))) t.setAttribute('target', '_self'); }
+    d.addEventListener('click', retarget, true); d.addEventListener('submit', retarget, true);
+    d.addEventListener('mouseup', function () { setTimeout(function () { var s = pageSelection(); if (s && host.style.display !== 'none') { pageSel = s.slice(0, 20000); setSel(s); } }, 0); }, true);
+    d.addEventListener('keydown', function (e) { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyG') { e.preventDefault(); toggle(); } }, true);
+  }
+
+  function enterFrameMode() {
+    if (frameEl) return Promise.resolve(true);
+    if (W.top !== W || !/^https?:/.test(location.protocol)) return Promise.resolve(false);
+    var f = E('iframe');
+    f.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;border:0;margin:0;padding:0;z-index:2147483646;background:#fff;display:block';
+    f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; display-capture; geolocation');
+    f.src = location.href;
+    D.documentElement.appendChild(f);
+    return new Promise(function (res) {
+      var t = setTimeout(function () { done(false); }, 20000), settled = false;
+      function first() { f.removeEventListener('load', first); clearTimeout(t); var ok = false; try { ok = !!(f.contentDocument && f.contentDocument.body && f.contentWindow.location.href !== 'about:blank'); } catch (e) {} done(ok); }
+      f.addEventListener('load', first);
+      function done(ok) {
+        if (settled) return; settled = true;
+        if (!ok) { f.remove(); return res(false); }      // the site refuses to be framed
+        frameEl = f;
+        var nb = D.createElement('body'); nb.style.cssText = 'margin:0;overflow:hidden';
+        if (D.body) D.body.replaceWith(nb); else D.documentElement.appendChild(nb);   // stop the old copy of the page
+        D.documentElement.style.overflow = 'hidden';
+        onFrameLoad(); f.addEventListener('load', onFrameLoad);
+        elMap = [];
+        res(true);
+      }
+    });
+  }
+  // after an action, wait for any page change in the frame to finish loading
+  function settle() {
+    return wait(600).then(function () {
+      if (!frameEl || !navigating) return;
+      return new Promise(function (r) {
+        var t = setTimeout(r, 15000);
+        frameEl.addEventListener('load', function l() { frameEl.removeEventListener('load', l); clearTimeout(t); setTimeout(r, 500); });
+      });
+    });
+  }
+  function startPersist() {
+    if (!S.persist || frameEl || W.top !== W) return;
+    enterFrameMode().then(function (ok) {
+      if (!ok) { S.persist = false; saveS(); if (persistRow) persistRow.cb.checked = false; note('This site doesn’t allow the chat to stay open across pages, so it will close if the page changes.'); }
+    });
+  }
+
   // ---------- page control (every action needs approval) ----------
   var elMap = [], allowAll = false, lastTarget = null, lastShot = null;
   var hlBox = E('div', { className: 'hl' });
@@ -931,7 +1008,7 @@
     return { left: x, top: y, width: r.width, height: r.height, right: x + r.width, bottom: y + r.height };
   }
   function docs() {
-    var out = [D];
+    var first = PD(), out = first ? [first] : [];
     for (var i = 0; i < out.length && out.length < 12; i++) {
       var fr = out[i].querySelectorAll('iframe,frame');
       for (var j = 0; j < fr.length; j++) { try { var d = fr[j].contentDocument; if (d && d.body && inView(fr[j])) out.push(d); } catch (e) {} }
@@ -1042,7 +1119,7 @@
         extra = 'selected: ' + JSON.stringify((el.options[el.selectedIndex] || {}).text || '') + ', options: ' +
           Array.prototype.slice.call(el.options, 0, 12).map(function (o) { return JSON.stringify(o.text.trim()); }).join(', ');
       } else if (el.tagName === 'A') extra = (el.getAttribute('href') || '').slice(0, 80);
-      if (winOf(el) !== W) extra += (extra ? '; ' : '') + 'inside a frame';
+      if (winOf(el) !== (PW() || W)) extra += (extra ? '; ' : '') + 'inside a frame';
       lines.push('[' + id + '] ' + kind + ' ' + JSON.stringify(labelOf(el)) + (extra ? ' (' + extra + ')' : ''));
     }
     docs().forEach(function (doc) {
@@ -1063,6 +1140,7 @@
         x.__gqClick = true; add(x);
       }
     });
+    if (!PD()) return '(the page is on another site, so its elements can\u2019t be listed; use look_at_screen and click_at)';
     return lines.join('\n') || '(no interactive elements visible; try scrolling)';
   }
 
@@ -1178,14 +1256,17 @@
       return Promise.resolve({ response: { editor: api ? api.kind : 'unknown', code: code.slice(0, 60000) } });
     }
     if (name === 'scroll') {
+      var sw = PW(), sd = PD();
+      if (!sw || !sd) return Promise.resolve({ response: { error: 'The page is on another site; scrolling it isn\u2019t possible from here.' } });
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      else if (args.direction === 'top') W.scrollTo({ top: 0, behavior: 'smooth' });
-      else if (args.direction === 'bottom') W.scrollTo({ top: D.documentElement.scrollHeight, behavior: 'smooth' });
-      else W.scrollBy({ top: (args.direction === 'up' ? -1 : 1) * W.innerHeight * 0.8, behavior: 'smooth' });
-      return wait(500).then(function () { return { response: { ok: true, scrollY: Math.round(W.scrollY), pageHeight: D.documentElement.scrollHeight } }; });
+      else if (args.direction === 'top') sw.scrollTo({ top: 0, behavior: 'smooth' });
+      else if (args.direction === 'bottom') sw.scrollTo({ top: sd.documentElement.scrollHeight, behavior: 'smooth' });
+      else sw.scrollBy({ top: (args.direction === 'up' ? -1 : 1) * sw.innerHeight * 0.8, behavior: 'smooth' });
+      return wait(500).then(function () { return { response: { ok: true, scrollY: Math.round(sw.scrollY), pageHeight: sd.documentElement.scrollHeight } }; });
     }
     if (!el && name === 'type_text') {
-      var focused = D.activeElement && D.activeElement !== host && D.activeElement !== D.body ? D.activeElement : lastTarget;
+      var pdA = PD(), ae = pdA && pdA.activeElement;
+      var focused = ae && ae !== host && ae !== pdA.body && ae !== frameEl ? ae : lastTarget;
       if (focused) el = focused;
     }
     if (!el && name !== 'press_key') return Promise.resolve({ response: { error: 'An element id is required. Call list_elements first.' } });
@@ -1193,7 +1274,7 @@
     function dd(a, b, c) { desc.appendChild(T(a)); if (b) desc.appendChild(E('b', null, [b])); if (c) desc.appendChild(T(c)); }
     var lblq = lbl ? ' “' + lbl + '”' : '';
     if (name === 'click') {
-      var leaves = el.closest && el.closest('a[href]'), a = leaves && leaves.target !== '_blank' && leaves.href && leaves.href.split('#')[0] !== location.href.split('#')[0];
+      var leaves = el.closest && el.closest('a[href]'), a = leaves && leaves.target !== '_blank' && leaves.href && leaves.href.split('#')[0] !== pageURL().split('#')[0] && !frameEl;
       dd('Click the ' + kind + ' ', lbl ? '“' + lbl + '”' : '(unlabeled)', a ? ' (opens another page and closes this chat)' : '');
       done = 'Clicked “' + (lbl || kind) + '”';
     } else if (name === 'type_text') {
@@ -1220,17 +1301,21 @@
           setValue(el, opt.value);
         }
         else if (name === 'press_key') {
-          var tgt = el || (D.activeElement && D.activeElement !== host && D.activeElement !== D.body ? D.activeElement : lastTarget) || D.body;
+          var pdK = PD(), aeK = pdK && pdK.activeElement;
+          var tgt = el || (aeK && aeK !== host && aeK !== pdK.body && aeK !== frameEl ? aeK : lastTarget) || (pdK && pdK.body);
+          if (!tgt) { highlightEl(null); return { response: { error: 'Nothing to press keys on.' } }; }
           doKey(tgt, args.key);
         }
         if (el) lastTarget = el;
       } catch (e) { highlightEl(null); return { response: { error: 'Action failed: ' + (e.message || e) } }; }
-      return wait(600).then(function () {
+      var loadsBefore = frameLoads;
+      return settle().then(function () {
         highlightEl(null);
-        var res = { ok: true, title: D.title, url: location.href };
+        var res = { ok: true, title: pageTitle(), url: pageURL() };
+        if (frameLoads !== loadsBefore) { res.pageChanged = true; res.note = 'The page changed. Element ids are no longer valid; call list_elements or read_page.'; }
         if (name === 'type_text' && !isEditor(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) res.valueNow = el.value.slice(0, 200);
         if (name === 'type_text' && isEditor(el)) { var ap = editorAPI(el); if (ap) res.codeNow = ap.get().slice(0, 400); }
-        if (extraNote) res.note = extraNote;
+        if (extraNote) res.note = (res.note ? res.note + ' ' : '') + extraNote;
         return { response: res, label: done };
       });
     });
@@ -1424,7 +1509,8 @@
     if (useTools) {
       var decl = TOOLS[0].functionDeclarations.concat(S.control ? CONTROL_TOOLS : []);
       body.tools = [{ functionDeclarations: decl }];
-      sys = TOOL_SYS + (S.control ? CONTROL_SYS : '') + '\n\nThe user is on this page right now: ' + (D.title || '(untitled)') + ' \u2014 ' + location.href + (sys ? '\n\n' + sys : '');
+      var nav = frameEl ? 'Links and redirects are fine: you stay open when the page changes; after one, call list_elements or read_page again. ' : 'Clicking a link that opens a different page closes this chat, so say so first. ';
+      sys = TOOL_SYS + (S.control ? CONTROL_SYS.replace('{NAV}', nav) : '') + '\n\nThe user is on this page right now: ' + pageTitle() + ' \u2014 ' + pageURL() + (sys ? '\n\n' + sys : '');
       // the user asked for an action: make the model start by calling a tool instead of replying that it can't
       if (force) body.toolConfig = { functionCallingConfig: { mode: 'ANY' } };
     }
@@ -1626,5 +1712,6 @@
   renderAll();
   for (var i = H.length - 1; i >= 0; i--) if (isRealUser(H[i])) { lastPrompt = H[i].parts.filter(function (p) { return p.text && !isCtx(p.text); }).map(function (p) { return p.text; }).join('\n'); break; }
   loadModels();
+  startPersist();
   input.focus();
 })();
