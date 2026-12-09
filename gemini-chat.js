@@ -57,7 +57,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.5';
+  var VERSION = '3.7';
   var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|navigate|sign in|log in|search for)\b/i;
   var TOOLS = [{ functionDeclarations: [
     { name: 'read_page', description: 'Read the text of the web page the user is currently viewing.',
@@ -352,9 +352,18 @@
     ':host{all:initial}',
     '*{box-sizing:border-box}',
     'button{font:inherit;color:inherit}',
-    '.p{position:fixed;z-index:2147483647;display:flex;flex-direction:column;width:440px;height:600px;min-width:320px;min-height:240px;max-width:96vw;max-height:96vh;resize:both;overflow:hidden;color:var(--fg);background:var(--bg);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;border:1px solid var(--bd);border-radius:18px;box-shadow:0 1px 0 var(--hi) inset,0 24px 64px -12px rgba(0,0,0,.55),0 8px 24px -8px rgba(0,0,0,.35);text-align:left;animation:pop .22s cubic-bezier(.2,.9,.3,1.2)}',
+    '.p{position:fixed;z-index:2147483647;display:flex;flex-direction:column;width:440px;height:600px;min-width:320px;min-height:240px;max-width:96vw;max-height:96vh;overflow:hidden;color:var(--fg);background:var(--bg);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;border:1px solid var(--bd);border-radius:18px;box-shadow:0 1px 0 var(--hi) inset,0 24px 64px -12px rgba(0,0,0,.55),0 8px 24px -8px rgba(0,0,0,.35);text-align:left;animation:pop .22s cubic-bezier(.2,.9,.3,1.2)}',
     '@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}',
-    '.p.min{height:auto!important;min-height:0;resize:none}',
+    '.p.min{height:auto!important;min-height:0}',
+    '.rz{position:absolute;z-index:6;touch-action:none}',
+    '.rz.n{top:0;left:12px;right:12px;height:6px;cursor:ns-resize}.rz.s{bottom:0;left:12px;right:12px;height:6px;cursor:ns-resize}',
+    '.rz.e{right:0;top:12px;bottom:12px;width:6px;cursor:ew-resize}.rz.w{left:0;top:12px;bottom:12px;width:6px;cursor:ew-resize}',
+    '.rz.ne,.rz.nw,.rz.se,.rz.sw{width:14px;height:14px}',
+    '.rz.ne{top:0;right:0;cursor:nesw-resize}.rz.sw{bottom:0;left:0;cursor:nesw-resize}.rz.nw{top:0;left:0;cursor:nwse-resize}.rz.se{bottom:0;right:0;cursor:nwse-resize}',
+    '.rz.se:after{content:"";position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);border-bottom-right-radius:3px;opacity:.55}',
+    '.rz.se:hover:after{opacity:1}',
+    '.p.min .rz{display:none}',
+    '.p.rsz,.p.rsz *{user-select:none!important}',
     '.p.min .bd{display:none}',
     '.dark{--bg:rgba(20,20,24,.9);--bg2:rgba(255,255,255,.05);--bg3:rgba(0,0,0,.32);--fg:#ececf1;--mut:#8e8ea0;--bd:rgba(255,255,255,.09);--hi:rgba(255,255,255,.06);--hov:rgba(255,255,255,.08);--ub:rgba(110,140,255,.16);--ubd:rgba(130,160,255,.22);--er:#ff7b7b;--ac:#8ab4ff}',
     '.light{--bg:rgba(255,255,255,.93);--bg2:rgba(0,0,0,.04);--bg3:rgba(0,0,0,.035);--fg:#1c1c22;--mut:#6e6e80;--bd:rgba(0,0,0,.09);--hi:rgba(255,255,255,.8);--hov:rgba(0,0,0,.06);--ub:rgba(70,110,255,.1);--ubd:rgba(70,110,255,.18);--er:#d93636;--ac:#2b62e3}',
@@ -519,7 +528,15 @@
   var host = E('div', { id: 'gq-host' });
   host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0';
   var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-  root.appendChild(E('style', { textContent: CSS }));
+  // Constructable stylesheets aren't blocked by a site's Content Security Policy; <style> tags can be.
+  var styled = false;
+  try {
+    if (root.adoptedStyleSheets !== undefined && W.CSSStyleSheet && CSSStyleSheet.prototype.replaceSync) {
+      var sheet = new CSSStyleSheet(); sheet.replaceSync(CSS);
+      root.adoptedStyleSheets = [sheet]; styled = true;
+    }
+  } catch (e) {}
+  if (!styled) root.appendChild(E('style', { textContent: CSS }));
 
   function logo(size) { var l = E('div', { className: 'logo grad' }); l.appendChild(icon('spark', size || 15)); return l; }
 
@@ -607,6 +624,51 @@
       }, 300);
     }).observe(panel);
   }
+  // ---------- resize from any edge or corner ----------
+  var MIN_W = 320, MIN_H = 240;
+  ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].forEach(function (dir) {
+    var hnd = E('div', { className: 'rz ' + dir });
+    panel.appendChild(hnd);
+    on(hnd, 'pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      var r = panel.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
+      place(r.left, r.top);                       // switch to left/top anchoring while resizing
+      panel.style.width = r.width + 'px'; panel.style.height = r.height + 'px';
+      panel.classList.add('rsz');
+      hnd.setPointerCapture(e.pointerId);
+      function mv(ev) {
+        var dx = ev.clientX - sx, dy = ev.clientY - sy, L = r.left, T = r.top, Wd = r.width, Ht = r.height;
+        if (dir.indexOf('e') >= 0) Wd = r.width + dx;
+        if (dir.indexOf('s') >= 0) Ht = r.height + dy;
+        if (dir.indexOf('w') >= 0) { Wd = r.width - dx; L = r.left + dx; }
+        if (dir.indexOf('n') >= 0) { Ht = r.height - dy; T = r.top + dy; }
+        var maxW = W.innerWidth - 8, maxH = W.innerHeight - 8;
+        if (Wd < MIN_W) { if (dir.indexOf('w') >= 0) L -= MIN_W - Wd; Wd = MIN_W; }
+        if (Ht < MIN_H) { if (dir.indexOf('n') >= 0) T -= MIN_H - Ht; Ht = MIN_H; }
+        Wd = Math.min(Wd, maxW); Ht = Math.min(Ht, maxH);
+        L = Math.max(0, Math.min(L, W.innerWidth - Wd)); T = Math.max(0, Math.min(T, W.innerHeight - Ht));
+        panel.style.width = Wd + 'px'; panel.style.height = Ht + 'px';
+        panel.style.left = L + 'px'; panel.style.top = T + 'px';
+      }
+      function up() {
+        hnd.removeEventListener('pointermove', mv); hnd.removeEventListener('pointerup', up); hnd.removeEventListener('pointercancel', up);
+        panel.classList.remove('rsz');
+        var rr = panel.getBoundingClientRect();
+        save('pos', { x: rr.left, y: rr.top }); save('size', { w: rr.width, h: rr.height });
+      }
+      on(hnd, 'pointermove', mv); on(hnd, 'pointerup', up); on(hnd, 'pointercancel', up);
+    });
+  });
+  // never open as a tiny box, whatever caused it
+  function ensureSize() {
+    if (panel.classList.contains('min') || host.style.display === 'none') return;
+    if (panel.offsetWidth < MIN_W - 10 || panel.offsetHeight < MIN_H - 10) {
+      panel.style.width = Math.min(440, W.innerWidth - 16) + 'px'; panel.style.height = Math.min(600, W.innerHeight - 16) + 'px';
+    }
+  }
+  ensureSize();
+
   on(header, 'pointerdown', function (e) {
     if (e.button !== 0 || e.target.closest('button,select')) return;
     var r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
@@ -646,7 +708,7 @@
     minBtn.title = m ? 'Restore' : 'Minimize';
     if (!m) { input.focus(); scrollDown(true); }
   }
-  function show() { host.style.display = ''; if (panel.classList.contains('min')) toggleMin(); input.focus(); }
+  function show() { host.style.display = ''; if (panel.classList.contains('min')) toggleMin(); ensureSize(); input.focus(); }
   function hide() { host.style.display = 'none'; }
   function toggle() {
     var s = String(W.getSelection ? W.getSelection() : '').trim();
