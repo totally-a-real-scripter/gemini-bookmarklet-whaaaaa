@@ -57,7 +57,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.4';
+  var VERSION = '3.5';
   var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|navigate|sign in|log in|search for)\b/i;
   var TOOLS = [{ functionDeclarations: [
     { name: 'read_page', description: 'Read the text of the web page the user is currently viewing.',
@@ -497,6 +497,8 @@
     '.btn:hover{filter:brightness(1.12)}',
     '.btn.grad{color:#fff}',
     '.btn.ghost{background:var(--hov);color:var(--fg)}',
+    '.btn.danger{background:rgba(255,90,90,.12);color:var(--er)}',
+    '.vr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px}',
     '.live{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 7px 0 9px;margin-left:4px;border-radius:999px;border:1px solid rgba(255,90,90,.35);background:rgba(255,90,90,.1);color:var(--er);font-size:11.5px;font-weight:600;cursor:pointer}',
     '.live[hidden]{display:none}',
     '.live i{width:7px;height:7px;border-radius:50%;background:var(--er);animation:pl 1.6s infinite}',
@@ -539,19 +541,33 @@
   var minBtn = ibtn('minus', 'Minimize'), xBtn = ibtn('x', 'Hide (chat is kept)', 'x');
   var header = E('div', { className: 'hd' }, [logo(), E('span', { className: 'ti' }, ['Gemini']), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
 
+  var remRow, ctlRow, themeRow;
+  var resetBtn = E('button', { className: 'btn danger', type: 'button', textContent: 'Reset this site' });
+  resetBtn.title = 'Clear the chat, settings, size and position saved for this site';
+  var resetArm = 0;
+  on(resetBtn, 'click', function () {
+    if (!resetArm) {                                   // first click arms it, second click resets
+      resetBtn.textContent = 'Click again to reset';
+      resetArm = setTimeout(function () { resetArm = 0; resetBtn.textContent = 'Reset this site'; }, 3000);
+      return;
+    }
+    clearTimeout(resetArm); resetArm = 0; resetBtn.textContent = 'Reset this site';
+    resetSite();
+  });
   function toggleRow(label, checked, onChange) {
     var cb = E('input', { type: 'checkbox', checked: checked });
     on(cb, 'change', function () { onChange(cb.checked); });
-    return E('label', { className: 'sw' }, [E('span', null, [label]), cb, E('span', { className: 'tog' })]);
+    var row = E('label', { className: 'sw' }, [E('span', null, [label]), cb, E('span', { className: 'tog' })]);
+    row.cb = cb; return row;
   }
   var sysIn = E('textarea', { value: S.sys, placeholder: 'e.g. Answer briefly. I write Luau for Roblox.' });
   on(sysIn, 'input', function () { S.sys = sysIn.value; saveS(); });
   var setPanel = E('div', { className: 'set' }, [E('div', null, [E('div', { className: 'sin' }, [
     E('div', { className: 'lbl' }, ['Custom instructions']), sysIn,
-    toggleRow('Remember chat on this site', S.remember, function (v) { S.remember = v; saveS(); persist(); }),
-    toggleRow('Let Gemini use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
-    toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); }),
-    E('div', { className: 'lbl', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, ['Version ' + VERSION])
+    remRow = toggleRow('Remember chat on this site', S.remember, function (v) { S.remember = v; saveS(); persist(); }),
+    ctlRow = toggleRow('Let Gemini use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
+    themeRow = toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); }),
+    E('div', { className: 'vr' }, [E('span', { className: 'lbl', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, ['Version ' + VERSION]), resetBtn])
   ])])]);
 
   var log = E('div', { className: 'log' });
@@ -603,6 +619,25 @@
     on(header, 'pointermove', mv); on(header, 'pointerup', up);
   });
   on(header, 'dblclick', function (e) { if (!e.target.closest('button,select')) toggleMin(); });
+
+  // ---------- reset everything saved for this site ----------
+  function resetSite() {
+    if (busy && ctrl) { var c = ctrl; ctrl = null; setBusy(false); c.abort(); }
+    stopShare();
+    ['settings', 'hist', 'pos', 'size'].forEach(function (k) { try { if (LS) LS.removeItem('gq_' + k); } catch (e) {} });
+    S = { model: 'auto', sys: '', theme: 'dark', remember: true, tools: true, control: true };
+    H = []; allowAll = false; pendingImgs = []; selText = ''; lastPrompt = '';
+    sysIn.value = ''; remRow.cb.checked = true; ctlRow.cb.checked = true; themeRow.cb.checked = false;
+    panel.classList.remove('light'); panel.classList.add('dark');
+    toolsBtn.classList.add('on'); toolsBtn.title = 'Screen reading on'; toolsBtn.setAttribute('aria-label', toolsBtn.title);
+    fillModels();
+    ['width', 'height', 'left', 'top'].forEach(function (k) { panel.style[k] = ''; });
+    panel.style.right = '20px'; panel.style.bottom = '20px';
+    if (panel.classList.contains('min')) toggleMin();
+    setPanel.classList.remove('on'); setBtn.classList.remove('on');
+    input.value = ''; autoGrow(); renderChips(); renderAll();
+    input.focus();
+  }
 
   // ---------- show / hide ----------
   function toggleMin() {
