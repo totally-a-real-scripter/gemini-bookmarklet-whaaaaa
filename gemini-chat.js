@@ -57,7 +57,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.3';
+  var VERSION = '3.4';
   var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|navigate|sign in|log in|search for)\b/i;
   var TOOLS = [{ functionDeclarations: [
     { name: 'read_page', description: 'Read the text of the web page the user is currently viewing.',
@@ -577,14 +577,18 @@
     y = Math.min(Math.max(0, y), Math.max(0, W.innerHeight - 48));
     panel.style.left = x + 'px'; panel.style.top = y + 'px'; panel.style.right = 'auto'; panel.style.bottom = 'auto';
   }
+  if (size && (size.w < 360 || size.h < 300)) size = null;   // ignore bad saved sizes from older versions
   if (size) { panel.style.width = Math.min(size.w, W.innerWidth - 16) + 'px'; panel.style.height = Math.min(size.h, W.innerHeight - 16) + 'px'; }
   if (pos) place(pos.x, pos.y); else { panel.style.right = '20px'; panel.style.bottom = '20px'; }
   if (W.ResizeObserver) {
     var rsT;
     new ResizeObserver(function () {
-      if (panel.classList.contains('min')) return;
+      if (panel.classList.contains('min') || host.style.display === 'none' || !panel.offsetWidth) return;   // hidden = size 0, don't save that
       clearTimeout(rsT);
-      rsT = setTimeout(function () { save('size', { w: panel.offsetWidth, h: panel.offsetHeight }); }, 300);
+      rsT = setTimeout(function () {
+        if (panel.classList.contains('min') || host.style.display === 'none' || panel.offsetWidth < 320) return;
+        save('size', { w: panel.offsetWidth, h: panel.offsetHeight });
+      }, 300);
     }).observe(panel);
   }
   on(header, 'pointerdown', function (e) {
