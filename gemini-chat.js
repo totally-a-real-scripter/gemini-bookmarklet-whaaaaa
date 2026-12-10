@@ -6,14 +6,21 @@
 (function () {
   'use strict';
   var W = window, D = document;
-  function dropKey() { try { delete W.GQ_KEY; } catch (e) { W.GQ_KEY = undefined; } }
+  function dropKey() { ['GQ_KEY', 'GQ_KEYS'].forEach(function (k) { try { delete W[k]; } catch (e) { W[k] = undefined; } }); }
   if (W.__gq && W.__gq.toggle) { dropKey(); W.__gq.toggle(); return; }
 
-  // ---------- key (closure only) ----------
-  var KEY = W.GQ_KEY || '';
+  // ---------- keys (closure only; several are allowed so we can fall back when one is rate-limited) ----------
+  var KEYS = [], ki = 0;
+  (function () {
+    var raw = W.GQ_KEYS || W.GQ_KEY || '';
+    var arr = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/);
+    var seen = {};
+    arr.forEach(function (k) { k = String(k).trim(); if (k && !seen[k]) { seen[k] = 1; KEYS.push(k); } });
+  })();
   dropKey();
-  if (!KEY) KEY = (W.prompt('Gemini API key (used for this page only, not saved):') || '').trim();
-  if (!KEY) return;
+  if (!KEYS.length) { var k0 = (W.prompt('Gemini API key (used for this page only, not saved). Separate several with commas to fall back when one is rate-limited:') || '').trim(); if (k0) KEYS = k0.split(/[\s,]+/).filter(Boolean); }
+  if (!KEYS.length) return;
+  function curKey() { return KEYS[ki]; }
 
   var API = 'https://generativelanguage.googleapis.com/v1beta/';
   var AUTO = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash'];
@@ -68,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.6';
+  var VERSION = '4.7';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -1903,7 +1910,7 @@
 
   function apiFetch(path, opts) {
     opts = opts || {};
-    opts.headers = Object.assign({ 'x-goog-api-key': KEY }, opts.headers || {});
+    opts.headers = Object.assign({ 'x-goog-api-key': curKey() }, opts.headers || {});
     if (relay.need) return relayFetch(API + path, opts);
     return nativeFetch(API + path, opts).catch(function (e) {
       if (e && e.name === 'AbortError') throw e;
@@ -2013,7 +2020,7 @@
     var old = log.querySelectorAll('.m.a.last'); for (var q = 0; q < old.length; q++) old[q].classList.remove('last');
     setBusy(true);
     var myCtrl = ctrl = new AbortController();
-    var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0;
+    var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0, keyRots = 0;
     var lastQ = ''; for (var qi = H.length - 1; qi >= 0; qi--) if (isRealUser(H[qi])) { lastQ = textOf({ parts: H[qi].parts.filter(function (p) { return p.text && !isCtx(p.text); }) }); break; }
     var onMathia = S.tools && isMathia();
     var wantsAction = !SOLO && S.tools && ((S.control && ACTION_RE.test(lastQ)) || (onMathia && MATHIA_Q.test(lastQ))), forced = false;
@@ -2093,6 +2100,7 @@
       if (myCtrl.signal.aborted) return endRun(disp() ? 'stopped' : null);
       rText = ''; rSig = null; rCalls = []; used = models[mi];
       stream(used, myCtrl.signal, h, useTools, wantsAction && round === 0 ? (onMathia ? ['read_mathia', 'look_at_screen'] : true) : false).then(function () {
+        keyRots = 0;                     // this key worked; let a later rate-limit rotate again
         if (rCalls.length && round < 8) {
           var parts = [];
           if (rText) { var tp = { text: rText }; if (rSig) tp.thoughtSignature = rSig; parts.push(tp); }
@@ -2123,10 +2131,16 @@
         var st = e.status, msg = e.message || String(e), retryable = st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
         if (!rText && st === 400 && wantsAction && round === 0 && /tool_?config|function_?calling|allowed|mode/i.test(msg)) { wantsAction = false; attempt(); return; }
         if (!rText && st === 400 && useTools && /function|tool/i.test(msg)) { useTools = false; note('The model ' + used.replace(/^gemini-/, '') + ' can\u2019t use tools, so it can\u2019t see or control the page. Pick a Flash model from the menu.'); status.textContent = 'This model can’t use tools; answering without them…'; attempt(); return; }
+        if (!rText && st === 429 && KEYS.length > 1 && keyRots < KEYS.length - 1) {
+          ki = (ki + 1) % KEYS.length; keyRots++; tries = 0;
+          status.textContent = 'Key ' + (ki + 1) + '/' + KEYS.length + ' (last one hit its limit)\u2026';
+          attempt(); return;
+        }
         if (!rText && retryable && tries < 2) { tries++; status.textContent = 'Busy, retrying…'; setTimeout(attempt, 1200 * tries); return; }
         if (!rText && (retryable || st === 404 || (st === 400 && /model/i.test(msg))) && mi < models.length - 1) {
           mi++; tries = 0; status.textContent = 'Trying ' + models[mi].replace(/^gemini-/, '') + '…'; attempt(); return;
         }
+        if (st === 429 && KEYS.length > 1) msg = 'All ' + KEYS.length + ' keys are rate-limited right now. Wait a bit and try again.';
         if (!e.relay && /fetch|network|load failed/i.test(msg)) msg = RELAY_MSG;
         endRun(msg);
       });
