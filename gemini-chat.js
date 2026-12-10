@@ -61,7 +61,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.3';
+  var VERSION = '4.4';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -470,6 +470,10 @@
     '.logo{position:relative;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none;box-shadow:0 4px 14px -4px rgba(130,100,255,.8),inset 0 1px 0 rgba(255,255,255,.35)}',
     '.logo svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))}',
     '.ti{font-weight:700;font-size:15px;letter-spacing:-.02em}',
+    '.tb{display:flex;flex-direction:column;line-height:1.15;gap:2px}',
+    '.cn{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:650;color:#3ee0a0;letter-spacing:.01em}',
+    '.light .cn{color:#10a46a}',
+    '.cn i{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(62,224,160,.15),0 0 8px currentColor;animation:pl 2.4s ease-in-out infinite}',
     '.mp{position:relative;display:flex;align-items:center;min-width:0;margin-left:4px}',
     '.mp select{appearance:none;-webkit-appearance:none;font:600 11.5px/1 inherit;font-family:inherit;color:var(--mut);background:var(--bg2);border:1px solid var(--bd);border-radius:999px;padding:6px 24px 6px 11px;max-width:170px;min-width:0;text-overflow:ellipsis;cursor:pointer;outline:none;transition:color .2s,border-color .2s,background .2s}',
     '.mp select:hover,.mp select:focus{color:var(--fg);border-color:var(--ubd);background:var(--ub)}',
@@ -683,7 +687,7 @@
 
   var newBtn = ibtn('newchat', 'New chat'), setBtn = ibtn('sliders', 'Settings');
   var minBtn = ibtn('minus', 'Minimize'), xBtn = ibtn('x', 'Hide (chat is kept)', 'x');
-  var header = E('div', { className: 'hd' }, [logo(), E('span', { className: 'ti gt' }, ['Gemini']), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
+  var header = E('div', { className: 'hd' }, [logo(), tip(E('div', { className: 'tb' }, [E('span', { className: 'ti gt' }, ['Gemini']), E('span', { className: 'cn' }, [E('i'), 'Connected'])]), 'You\u2019re connected to Google Gemini.', 'Connected'), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
 
   var remRow, ctlRow, themeRow, persistRow;
   var resetBtn = E('button', { className: 'btn danger', type: 'button', textContent: 'Reset this site' });
