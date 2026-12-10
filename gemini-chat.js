@@ -52,6 +52,7 @@
     'Prefer read_page for text; use look_at_screen for visual things (images, layout, games, video, charts, colors) or when text is not enough.';
   var CONTROL_SYS = ' You CAN click, type and press keys on this page through your tools; never tell the user you are unable to interact with the page or to do it themselves. You can act on the page for the user: call list_elements to get element ids, then click, type_text, select_option, press_key or scroll. ' +
     'For code editors (shown as "code editor"), call read_code first, then type_text with clear:true and the complete new code. If something you need is not listed, use look_at_screen and click_at. ' +
+    'Editors that draw to a canvas (Google Docs, and some slides or whiteboards) are not normal text boxes and usually will not appear as one in list_elements: to type in them, first put the cursor where the text should go with look_at_screen then click_at, then call type_text (no id needed) and the text is inserted at the cursor. To replace a selection, select it on the page first, then type_text with clear:true. ' +
     'Every action (except scrolling) asks the user for approval first; if they deny one, do not retry it unless they ask. Work step by step and check ' +
     'the result (read_page or list_elements) after actions that change the page. {NAV}' +
     'Never type passwords, payment details or other secrets, and never submit purchases, payments, posts or messages unless the user clearly asked for exactly that.';
@@ -67,7 +68,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.5';
+  var VERSION = '4.6';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -1528,6 +1529,46 @@
       var i = f.indexOf(el); if (f[i + 1]) { f[i + 1].focus(); lastTarget = f[i + 1]; }
     }
   }
+  // ---- rich editors & Google Docs: insert text the way the editor expects, without clobbering it ----
+  function isGDocs() {
+    try { var w = PW(); if (w && /(^|\.)docs\.google\.com$/.test(w.location.hostname)) return true; } catch (e) {}
+    var d = PD(); try { return !!(d && d.querySelector('.kix-appview-editor,.docs-texteventtarget-iframe')); } catch (e) { return false; }
+  }
+  function gdocsEditable() {                 // Docs captures typing on a hidden iframe, not the visible page
+    var d = PD(); if (!d) return null;
+    var ifr = d.querySelector('.docs-texteventtarget-iframe');
+    if (ifr) { try { var id = ifr.contentDocument; if (id) return id.querySelector('[contenteditable=true],[contenteditable=""]') || id.body; } catch (e) {} }
+    return null;
+  }
+  function pasteInto(target, text) {         // a synthetic paste is what most rich editors accept most reliably
+    try {
+      var w = winOf(target), DT = w.DataTransfer || DataTransfer, CE = w.ClipboardEvent || ClipboardEvent;
+      var dt = new DT(); dt.setData('text/plain', text);
+      var ev = new CE('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true });
+      if (!ev.clipboardData) { try { Object.defineProperty(ev, 'clipboardData', { value: dt }); } catch (e) {} }
+      try { target.focus({ preventScroll: true }); } catch (e) {}
+      return target.dispatchEvent(ev);
+    } catch (e) { return false; }
+  }
+  function inputEvt(el, type, inputType, data) {
+    var w = winOf(el), C = w.InputEvent || InputEvent, ev;
+    try { ev = new C(type, { bubbles: true, cancelable: true, composed: true, inputType: inputType, data: data }); }
+    catch (e) { ev = new (w.Event || Event)(type, { bubbles: true, cancelable: true }); }
+    return el.dispatchEvent(ev);
+  }
+  // Insert into any contenteditable (ProseMirror, Lexical, Quill, Slate, Draft, Google Docs ...) in order of reliability.
+  function editableInsert(el, text, clear) {
+    var d = el.ownerDocument;
+    try { el.focus({ preventScroll: true }); } catch (e) {}
+    if (clear) { try { d.execCommand('selectAll', false, null); } catch (e) {} }
+    inputEvt(el, 'beforeinput', clear ? 'insertReplacementText' : 'insertText', text);
+    var did = false;
+    try { did = d.execCommand('insertText', false, text); } catch (e) {}   // fires the editor's own input handling
+    if (!did) did = pasteInto(el, text);
+    inputEvt(el, 'input', 'insertText', text);
+    return did;
+  }
+
   // Type into anything: editors via API, inputs via insertText (falls back to the native setter), others via key events.
   function typeInto(el, text, clear) {
     var mqBox = el.closest && el.closest('.mq-editable-field');   // MathQuill math boxes
@@ -1544,6 +1585,15 @@
       if (clear && api.set) api.set(text); else api.insert(text);
       return clear && !api.set ? 'Could not clear the editor, so the text was inserted at the cursor.' : '';
     }
+    // Google Docs (and other canvas editors): route to the hidden editing surface, never the page element
+    if (isGDocs() && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable) {
+      var gt = gdocsEditable();
+      if (gt) {
+        if (clear) { try { gt.ownerDocument.execCommand('selectAll', false, null); } catch (e) {} if (!pasteInto(gt, '')) doKey(gt, 'Delete'); }
+        if (!pasteInto(gt, text)) editableInsert(gt, text, clear);
+        return 'Inserted into the Google Doc at the cursor. If it landed in the wrong place, click where you want it first, then try again.';
+      }
+    }
     el.focus({ preventScroll: true });
     var d = el.ownerDocument;
     if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
@@ -1554,8 +1604,7 @@
       return '';
     }
     if (el.isContentEditable) {
-      if (clear) d.execCommand('selectAll', false, null);
-      if (!insertText(el, text)) { el.textContent = (clear ? '' : el.textContent) + text; fire(el, 'input', 'InputEvent'); }
+      if (!editableInsert(el, text, clear)) { el.textContent = (clear ? '' : el.textContent) + text; fire(el, 'input', 'InputEvent'); }
       return '';
     }
     // not a text field: send key presses one by one (for games and custom widgets)
