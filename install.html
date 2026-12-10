@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Make your Gemini bookmark</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f0f13;color:#ececf1;font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .card{width:min(460px,92vw);background:#18181e;border:1px solid rgba(255,255,255,.09);border-radius:18px;padding:22px;box-shadow:0 24px 64px -16px rgba(0,0,0,.6)}
+  h1{font-size:17px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+  .logo{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#4f8cff,#9b6bff 55%,#ff6fae)}
+  label{display:block;font-size:11.5px;font-weight:600;color:#8e8ea0;text-transform:uppercase;letter-spacing:.04em;margin:0 0 6px}
+  input{width:100%;padding:10px 12px;font:inherit;color:inherit;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:10px;outline:none}
+  input:focus{border-color:rgba(130,160,255,.5)}
+  button,.bm{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;padding:10px 14px;font:600 13.5px/1 inherit;font-family:inherit;color:#fff;cursor:pointer;text-decoration:none}
+  .go{width:100%;margin-top:12px;background:linear-gradient(135deg,#4f8cff,#9b6bff 55%,#ff6fae)}
+  .go:disabled{opacity:.4;cursor:default}
+  .out{display:none;margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}
+  .row{display:flex;gap:8px}
+  .bm{flex:1;background:#2a2a35;border:1px dashed rgba(130,160,255,.5);cursor:grab}
+  .cp{background:rgba(255,255,255,.08)}
+  .mut{color:#8e8ea0;font-size:12.5px;margin:8px 0 0}
+  .err{color:#ff7b7b}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1><span class="logo"></span>Gemini bookmark</h1>
+  <label for="k">Gemini API key</label>
+  <input id="k" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+  <button class="go" id="mk" disabled>Make bookmark</button>
+  <div class="out" id="out">
+    <div class="row">
+      <a class="bm" id="bm" href="#">✦ Gemini</a>
+      <button class="cp" id="cp">Copy</button>
+    </div>
+    <p class="mut" id="info"></p>
+  </div>
+</div>
+<script>
+/* Builds one bookmark that loads the latest chat script from GitHub, and carries a full copy for strict sites
+ * (like MATHia) that won't run downloaded code.
+ * Your key never leaves this page; it only goes into the bookmark you make. */
+(function () {
+  var k = document.getElementById('k'), mk = document.getElementById('mk'), out = document.getElementById('out');
+  var bm = document.getElementById('bm'), cp = document.getElementById('cp'), info = document.getElementById('info');
+  var here = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+  var url = '';
+  k.addEventListener('input', function () { mk.disabled = !k.value.trim(); });
+  // trim spaces inside the CSS strings (the minifier leaves strings alone)
+  function squeezeCSS(src) {
+    return src.replace(/var CSS = \[[\s\S]*?\]\.join/, function (blk) {
+      return blk.replace(/'((?:[^'\\\n]|\\.)*)'/g, function (m, css) { return "'" + css.replace(/\s*([{};>])\s*/g, '$1').replace(/:\s+/g, ':').replace(/,\s+/g, ',').replace(/;}/g, '}') + "'"; });
+    });
+  }
+  function loadTerser() {
+    return new Promise(function (res) {
+      if (window.Terser) return res(window.Terser);
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/terser@5/dist/bundle.min.js';
+      s.onload = function () { res(window.Terser || null); }; s.onerror = function () { res(null); };
+      document.head.appendChild(s);
+    });
+  }
+  mk.addEventListener('click', function () {
+    var key = k.value.trim(); if (!key) return;
+    mk.disabled = true; mk.textContent = 'Building…';
+    Promise.all([fetch(here + 'gemini-chat.js?v=' + Date.now()).then(function (r) { if (!r.ok) throw new Error('Couldn’t load gemini-chat.js (' + r.status + ')'); return r.text(); }), loadTerser()])
+      .then(function (a) {
+        var code = squeezeCSS(a[0]), T = a[1];
+        return (T ? T.minify(code, { compress: { passes: 3, pure_getters: true }, mangle: true, format: { comments: false, ascii_only: true } }).then(function (r) { return r.code; }, function () { return code; }) : Promise.resolve(code));
+      })
+      .then(function (code) {
+        // Try the latest script from GitHub first; if the site won't run it (MATHia), use the copy inside the bookmark.
+        var raw = 'https://raw.githubusercontent.com/totally-a-real-scripter/gemini-bookmarklet-whaaaaa/refs/heads/main/gemini-chat.js';
+        var body = '(function(){if(window.__gq){window.__gq.toggle();return;}var K=' + JSON.stringify(key) + ',R=' + JSON.stringify(here + 'relay.html') + ';' +
+          'function set(){window.GQ_KEY=K;window.GQ_RELAY=R;}' +
+          'function local(){if(window.__gq){window.__gq.toggle();return;}set();' + code + '}' +
+          'fetch(' + JSON.stringify(raw + '?t=') + '+Date.now()).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(c){set();try{(0,eval)(c);}catch(e){local();}},local);})();void 0';
+        url = 'javascript:' + body.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\r?\n/g, ' ');   // escape only what a URL needs
+        bm.href = url;
+        info.className = 'mut';
+        info.textContent = 'Drag it to your bookmarks bar, or press Copy and paste it as a new bookmark’s URL. ' + Math.round(url.length / 1024) + ' KB.';
+        out.style.display = 'block';
+      })
+      .catch(function (e) { info.className = 'mut err'; info.textContent = e.message; out.style.display = 'block'; })
+      .then(function () { mk.disabled = false; mk.textContent = 'Make bookmark'; });
+  });
+  bm.addEventListener('click', function (e) { e.preventDefault(); });
+  cp.addEventListener('click', function () {
+    if (!url) return;
+    navigator.clipboard.writeText(url).then(function () { cp.textContent = 'Copied'; setTimeout(function () { cp.textContent = 'Copy'; }, 1300); });
+  });
+})();
+</script>
+</body>
+</html>
