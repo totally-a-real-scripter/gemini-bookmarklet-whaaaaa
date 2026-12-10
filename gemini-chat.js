@@ -58,7 +58,23 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '3.9';
+  var VERSION = '4.1';
+  // ---------- MATHia (Carnegie Learning) ----------
+  var MATHIA_RE = /carnegielearning|mathia/i;
+  var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
+  var MATHIA_SYS = '\n\nThis page is MATHia, Carnegie Learning’s math tutor. Call read_mathia first: it returns the problem with the math written out, every answer box and dropdown (with ids for type_text, click and select_option), tables, buttons, and any hint or feedback messages. ' +
+    'If it says part of the page could not be read, or there is a graph, number line or drawing, call look_at_screen too. ' +
+    'MATHia is strict about answer format: give exact answers in the form the box asks for (simplified fractions like 3/4 unless a decimal is asked for, no units unless asked, a negative sign right before the number, / for fractions and ^ for exponents when typed). ' +
+    'In the Equation Solver, steps are picked from menus (like "Add to both sides", "Divide both sides", "Combine like terms", "Distribute"), so give the next step as the menu action plus the value to enter. For graphs and number lines, give the exact points to plot. ' +
+    'If a box is marked wrong or a hint/feedback message is showing, read it and fix that specific step. ' +
+    'Go box by box: for each blank, put the exact thing to enter in `backticks` (e.g. `3/4`, `-2.5`, `x = 7`), then one short line on why. Use LaTeX ($...$) only in explanations, never inside the backticks. ' +
+    'Only type answers into the page if the user asks you to.';
+  var MATHIA_TOOL = { name: 'read_mathia', description: 'Read the current MATHia problem: problem text with math written out, each answer box/dropdown with its id, current value and whether it is marked wrong, table cells, buttons (Hint, Submit, Done…) and hint/feedback messages. Ids work with click, type_text and select_option until read_mathia or list_elements is called again.' };
+  function isMathia() {
+    if (MATHIA_RE.test(location.hostname) || MATHIA_RE.test(pageURL())) return true;
+    var d = PD();
+    try { return !!(d && (/\bMATHia\b/i.test(d.title) || d.querySelector('iframe[src*="carnegielearning"],iframe[src*="mathia" i]'))); } catch (e) { return false; }
+  }
   var ACTION_RE = /\b(click|tap|press|hit|type|enter|fill|write|paste|select|choose|pick|check|uncheck|tick|toggle|scroll|open|submit|run|play|start|stop|close|expand|go to|go into|navigate|sign in|log in|search|find|look (at|for|in)|show me|bring up|pull up|switch to|do (it|this|that|my)|complete|finish|answer (it|this|the)|put|add|delete|remove|change|edit|fix (it|this|the|my)|turn in|upload|download|reply)\b/i;
   // replies that mean the model forgot it has tools
   var REFUSE_RE = /(I wish I could|I (can(no|\u2019|')t|am unable to|\u2019m unable to|'m unable to|am not able to|\u2019m not able to|'m not able to|do(n\u2019|n')t have (the ability|access|a way))|as an AI|(not|unable to) (click|type|interact|access|browse|control|see your)|(personal device|your device|your accounts?|log in yourself))/i;
@@ -79,7 +95,8 @@
     press_key: ['keyboard', 'Waiting for approval\u2026', 'Pressed a key'],
     scroll: ['scroll', 'Scrolling\u2026', 'Scrolled'],
     read_code: ['page', 'Reading the code\u2026', 'Read the code'],
-    click_at: ['cursor', 'Waiting for approval\u2026', 'Clicked']
+    click_at: ['cursor', 'Waiting for approval\u2026', 'Clicked'],
+    read_mathia: ['sigma', 'Reading the problem\u2026', 'Read the problem']
   };
 
   var H = S.remember ? load('hist', []) : [];
@@ -128,6 +145,7 @@
     keyboard: ['M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M6 9h.01', 'M10 9h.01', 'M14 9h.01', 'M18 9h.01', 'M7 15h10'],
     list: ['M3 6h.01', 'M8 6h13', 'M3 12h.01', 'M8 12h13', 'M3 18h.01', 'M8 18h13'],
     scroll: ['M12 3v18', 'M8 7l4-4 4 4', 'M8 17l4 4 4-4'],
+    sigma: ['M18 7V4H6l6 8-6 8h12v-3'],
     shield: ['M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z']
   };
   var NS = 'http://www.w3.org/2000/svg';
@@ -149,6 +167,15 @@
     b.setAttribute('aria-label', title);
     b.appendChild(icon(name));
     return b;
+  }
+  // hover info boxes: name (from title) + short description
+  var TIPS = new WeakMap();
+  function tip(el, desc, name) {
+    TIPS.set(el, desc);
+    var t = name || el.getAttribute('title') || el.textContent.trim();
+    if (t) el.setAttribute('data-tn', t);
+    el.removeAttribute('title');            // no native tooltip on top of ours
+    return el;
   }
   function setIcon(btn, name) { btn.replaceChild(icon(name, btn.firstChild.getAttribute('width')), btn.firstChild); }
 
@@ -206,7 +233,49 @@
   }
 
   // ---------- markdown -> DOM (no innerHTML anywhere) ----------
-  var IR = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([\s\S]+?)\*\*|__(?=\S)([\s\S]+?)__|~~(?=\S)([\s\S]+?)~~|!?\[([^\]]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)|<(https?:\/\/[^>\s]+)>|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*_~)\]])|\*(?=[^\s*])([^*\n]+?)\*|(?<![\w\\])_(?=[^\s_])([^_\n]+?)_(?!\w)/g;
+  var IR = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([\s\S]+?)\*\*|__(?=\S)([\s\S]+?)__|~~(?=\S)([\s\S]+?)~~|!?\[([^\]]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)|<(https?:\/\/[^>\s]+)>|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*_~)\]])|\*(?=[^\s*])([^*\n]+?)\*|(?<![\w\\])_(?=[^\s_])([^_\n]+?)_(?!\w)|\$\$([^$]+?)\$\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|(?<![\w$\\])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/g;
+
+  // ---------- LaTeX -> DOM (fractions, roots, powers, symbols) ----------
+  var TEXSYM = { times: '×', div: '÷', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+    approx: '≈', pi: 'π', theta: 'θ', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', lambda: 'λ', mu: 'μ', sigma: 'σ',
+    infty: '∞', degree: '°', circ: '°', angle: '∠', triangle: '△', perp: '⊥', parallel: '∥', cong: '≅', sim: '∼', to: '→',
+    rightarrow: '→', Rightarrow: '⇒', implies: '⇒', leftarrow: '←', in: '∈', cup: '∪', cap: '∩', ldots: '…', cdots: '⋯', dots: '…',
+    lt: '<', gt: '>', quad: ' ', qquad: '  ', ',': ' ', ';': ' ', ':': ' ', ' ': ' ', '%': '%', '$': '$', '{': '{', '}': '}', '#': '#', '&': '&', '_': '_',
+    left: '', right: '', displaystyle: '', textstyle: '', big: '', Big: '', bigg: '', limits: '', '!': '' };
+  function tex(s) {
+    var f = D.createDocumentFragment(), i = 0;
+    function cmd() { var m = /^\\([A-Za-z]+|.)/.exec(s.slice(i)); i += m ? m[0].length : 1; return m ? m[1] : ''; }
+    function group() {
+      while (s[i] === ' ') i++;
+      if (s[i] === '{') { var d = 0, st = i; for (; i < s.length; i++) { if (s[i] === '\\') { i++; continue; } if (s[i] === '{') d++; else if (s[i] === '}' && !--d) { i++; return s.slice(st + 1, i - 1); } } return s.slice(st + 1); }
+      if (s[i] === '\\') { var st2 = i; cmd(); return s.slice(st2, i); }
+      return s[i++] || '';
+    }
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === '\\') {
+        if (s[i + 1] === '\\') { i += 2; f.appendChild(E('br')); continue; }
+        var c = cmd();
+        if (/^[dt]?frac$/.test(c)) { var nu = group(), de = group(); f.appendChild(E('span', { className: 'fr' }, [E('span', null, [tex(nu)]), E('span', null, [tex(de)])])); }
+        else if (c === 'sqrt') {
+          var idx = ''; if (s[i] === '[') { var e2 = s.indexOf(']', i); idx = s.slice(i + 1, e2); i = e2 + 1; }
+          if (idx) f.appendChild(E('sup', { className: 'ri' }, [idx]));
+          f.appendChild(T('√')); f.appendChild(E('span', { className: 'rt' }, [tex(group())]));
+        }
+        else if (/^(text|textrm|mathrm|mathbf|textbf|mathit|operatorname|mbox)$/.test(c)) f.appendChild(T(group()));
+        else if (/^(overline|bar)$/.test(c)) f.appendChild(E('span', { className: 'rt' }, [tex(group())]));
+        else if (TEXSYM[c] != null) f.appendChild(T(TEXSYM[c]));
+        else f.appendChild(T(c));
+      }
+      else if (ch === '^' || ch === '_') { i++; f.appendChild(E(ch === '^' ? 'sup' : 'sub', null, [tex(group())])); }
+      else if (ch === '{') f.appendChild(tex(group()));
+      else if (ch === '}') i++;
+      else if (ch === '~' || ch === '&') { i++; f.appendChild(T(' ')); }
+      else { var m2 = /^[^\\^_{}~&]+/.exec(s.slice(i)); f.appendChild(T(m2[0])); i += m2[0].length; }
+    }
+    return f;
+  }
+  function mathEl(src, display) { var el = E(display ? 'div' : 'span', { className: display ? 'mx mxd' : 'mx', title: src.trim() }); el.appendChild(tex(src.trim())); return el; }
 
   function link(u) { var a = E('a', { href: u, target: '_blank' }); a.rel = 'noopener noreferrer'; return a; }
 
@@ -221,6 +290,8 @@
       else if (m[6] != null) { n = link(m[7]); n.appendChild(inline(m[6])); }
       else if (m[8] != null || m[9] != null) { n = link(m[8] || m[9]); n.textContent = m[8] || m[9]; }
       else if (m[10] != null || m[11] != null) { n = E('i'); n.appendChild(inline(m[10] != null ? m[10] : m[11])); }
+      else if (m[12] != null || m[14] != null) n = mathEl(m[12] != null ? m[12] : m[14], true);
+      else if (m[13] != null || m[15] != null) n = mathEl(m[13] != null ? m[13] : m[15], false);
       else n = T(m[0]);
       f.appendChild(n);
       last = re.lastIndex;
@@ -242,7 +313,7 @@
   }
 
   function codeBlock(code, lang) {
-    var btn = ibtn('copy', 'Copy code', 'sm');
+    var btn = tip(ibtn('copy', 'Copy code', 'sm'), 'Copy this code block to your clipboard.');
     on(btn, 'click', function () { copy(code, btn); });
     var c = E('code'); c.appendChild(highlight(code, lang));
     return E('div', { className: 'cb' }, [E('div', { className: 'cbh' }, [E('span', null, [lang || 'code']), btn]), E('pre', null, [c])]);
@@ -281,6 +352,14 @@
         while (i < lines.length && !close.test(lines[i])) { code.push(lines[i]); i++; }
         i++;
         root.appendChild(codeBlock(code.join('\n'), lang));
+        continue;
+      }
+      if ((m = L.match(/^\s*(\$\$|\\\[)(.*)$/)) && !/(\$\$|\\\])\s*$/.test(m[2])) {   // display math over several lines
+        var endRe = m[1] === '$$' ? /^(.*?)\$\$\s*$/ : /^(.*?)\\\]\s*$/, mth = [m[2]], em;
+        i++;
+        while (i < lines.length && !(em = lines[i].match(endRe))) { mth.push(lines[i]); i++; }
+        if (em) { mth.push(em[1]); i++; }
+        root.appendChild(mathEl(mth.join(' '), true));
         continue;
       }
       if ((m = L.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { var h = E('div', { className: 'h h' + m[1].length }); h.appendChild(inline(m[2])); root.appendChild(h); i++; continue; }
@@ -460,6 +539,23 @@
     '.md a:hover{opacity:.8}',
     '.md b{font-weight:650}',
     '.md code{font:12.5px/1.5 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg2);border:1px solid var(--bd);padding:1px 5px;border-radius:6px}',
+    '.mx{font-family:"Cambria Math","STIX Two Math",Cambria,"Times New Roman",serif;font-size:1.06em}',
+    '.mxd{display:block;text-align:center;margin:2px 0 10px;overflow-x:auto;padding:2px 0}',
+    '.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.88em;line-height:1.2;margin:0 .12em}',
+    '.fr>span:first-child{border-bottom:1px solid currentColor;padding:0 .25em}',
+    '.fr>span:last-child{padding:0 .25em}',
+    '.rt{border-top:1px solid currentColor;padding:0 .1em}',
+    '.ri{font-size:.65em;margin-right:-.35em}',
+    '.mx sup,.mx sub{font-size:.72em}',
+    '.qa{display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:7px 13px;border-radius:999px;border:1px solid var(--ubd);background:var(--ub);color:var(--fg);font-size:13px;font-weight:600;cursor:pointer;transition:filter .15s}',
+    '.qa:hover{filter:brightness(1.15)}',
+    '.qa svg{width:14px;height:14px;color:var(--ac)}',
+    '.ib.mth[hidden]{display:none}',
+    '.tip{position:fixed;z-index:2147483647;display:none;max-width:250px;padding:7px 10px 8px;border-radius:10px;border:1px solid var(--bd);box-shadow:0 10px 28px -8px rgba(0,0,0,.5);font:12px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;pointer-events:none;text-align:left;animation:fd .12s ease}',
+    '.tip.dark{background:#1e1e24}.tip.light{background:#fff}',
+    '.tip b{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-weight:650;font-size:12.5px;color:var(--fg);overflow-wrap:anywhere}',
+    '.tip span{display:block;margin-top:2px;color:var(--mut)}',
+    '.tip span:empty{display:none}',
     '.cb{margin:0 0 12px;border:1px solid var(--bd);border-radius:12px;overflow:hidden;background:var(--bg3)}',
     '.cbh{display:flex;justify-content:space-between;align-items:center;padding:3px 4px 3px 12px;font:500 11.5px/1 system-ui,sans-serif;font-family:inherit;color:var(--mut);border-bottom:1px solid var(--bd)}',
     '.cb pre{margin:0;padding:12px 14px;overflow-x:auto;scrollbar-width:thin}',
@@ -596,12 +692,14 @@
   var chips = E('div', { className: 'chips' });
   var fileIn = E('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none' });
   var toolsBtn = ibtn('eye', S.tools ? 'Screen reading on' : 'Screen reading off', S.tools ? 'on' : '');
+  var mathBtn = ibtn('sigma', 'Help with this MATHia problem', 'mth');
+  mathBtn.hidden = true;
   var clipBtn = ibtn('clip', 'Attach image');
   var camBtn = ibtn('camera', 'Screenshot this tab');
   var livePill = E('button', { className: 'live', type: 'button', title: 'Stop sharing your screen', hidden: true }, [E('i'), 'Sharing', icon('x', 11)]);
   var goBtn = E('button', { className: 'go grad', type: 'button', title: 'Send' }, [icon('up', 17)]);
   goBtn.setAttribute('aria-label', 'Send');
-  var comp = E('div', { className: 'comp' }, [chips, input, E('div', { className: 'bar' }, [toolsBtn, clipBtn, camBtn, livePill, E('span', { className: 'sp' }), goBtn])]);
+  var comp = E('div', { className: 'comp' }, [chips, input, E('div', { className: 'bar' }, [toolsBtn, mathBtn, clipBtn, camBtn, livePill, E('span', { className: 'sp' }), goBtn])]);
   var body = E('div', { className: 'bd' }, [setPanel, log, E('div', { className: 'ft' }, [comp, fileIn])]);
   var panel = E('div', { className: 'p ' + S.theme }, [header, body]);
   root.appendChild(panel);
@@ -673,6 +771,50 @@
   }
   ensureSize();
 
+  // ---------- hover info boxes ----------
+  tip(newBtn, 'Clear this conversation and start a fresh one.');
+  tip(setBtn, 'Custom instructions, theme, and what Gemini is allowed to do on this page.');
+  tip(minBtn, function () { return panel.classList.contains('min') ? 'Expand the chat back to full size.' : 'Shrink the chat to just its title bar. Double-clicking the bar does this too.'; });
+  tip(xBtn, 'Hide the panel. Your chat is kept \u2014 press Alt+G or run the bookmark to bring it back.');
+  tip(modelSel, 'Which Gemini model answers. Auto starts with the lightest one and moves up if it\u2019s busy.');
+  tip(toolsBtn, function () { return S.tools ? 'Gemini can read this page, your highlighted text and your screen. Click to turn it off.' : 'Gemini only sees what you type and attach. Click to let it read the page.'; });
+  tip(mathBtn, 'Gemini reads the MATHia problem on screen and walks you through each answer.');
+  tip(clipBtn, 'Attach images from your computer. You can also paste or drag them in.');
+  tip(camBtn, 'Screenshot this tab and attach it. Asks to share your screen the first time.');
+  tip(livePill, 'Gemini can see this tab right now. Click to stop sharing.');
+  tip(goBtn, function () { return busy ? 'Stop the reply that\u2019s being written.' : 'Send your message (Enter). Shift+Enter starts a new line.'; });
+  tip(resetBtn, 'Erase this site\u2019s saved chat, settings, size and position. Click twice to confirm.');
+
+  var tipBox = E('div', { className: 'tip', role: 'tooltip' }, [E('b'), E('span')]), tipEl = null, tipT = 0;
+  root.appendChild(tipBox);
+  function hideTip() { clearTimeout(tipT); tipT = 0; tipEl = null; tipBox.style.display = 'none'; }
+  function showTip() {
+    if (!tipEl || !tipEl.isConnected || host.style.display === 'none') return hideTip();
+    var t = tipEl.getAttribute('title');                 // code may have changed the label since
+    if (t) { tipEl.setAttribute('data-tn', t); tipEl.removeAttribute('title'); }
+    var d = TIPS.get(tipEl); if (typeof d === 'function') d = d();
+    tipBox.className = 'tip ' + S.theme;
+    tipBox.firstChild.textContent = tipEl.getAttribute('data-tn') || '';
+    tipBox.lastChild.textContent = d || '';
+    tipBox.style.display = 'block'; tipBox.style.left = '0px'; tipBox.style.top = '0px';
+    var r = tipEl.getBoundingClientRect(), tw = tipBox.offsetWidth, th = tipBox.offsetHeight;
+    var x = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, W.innerWidth - tw - 6));
+    var y = r.bottom + 8; if (y + th > W.innerHeight - 6) y = Math.max(6, r.top - th - 8);
+    tipBox.style.left = x + 'px'; tipBox.style.top = y + 'px';
+  }
+  on(root, 'pointerover', function (e) {
+    if (e.pointerType === 'touch') return;
+    var el = e.target.closest && e.target.closest('[title],[data-tn]');
+    if (el === tipEl) return;
+    hideTip();
+    if (!el || el.closest('.tip')) return;
+    var t = el.getAttribute('title'); if (t) { el.setAttribute('data-tn', t); el.removeAttribute('title'); }
+    tipEl = el; tipT = setTimeout(showTip, 350);
+  });
+  on(root, 'pointerout', function (e) { if (tipEl && !(e.relatedTarget && tipEl.contains(e.relatedTarget))) hideTip(); });
+  on(root, 'pointerdown', hideTip, true);
+  on(root, 'keydown', hideTip, true);
+
   on(header, 'pointerdown', function (e) {
     if (e.button !== 0 || e.target.closest('button,select')) return;
     var r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
@@ -740,6 +882,13 @@
   on(clipBtn, 'click', function () { fileIn.click(); });
   on(fileIn, 'change', function () { addFiles(fileIn.files); fileIn.value = ''; });
   on(camBtn, 'click', captureTab);
+  function askMathia() { if (busy) return; input.value = 'Help me with this MATHia problem.'; autoGrow(); send(); }
+  on(mathBtn, 'click', askMathia);
+  function updateMathia() {
+    var m = isMathia();
+    mathBtn.hidden = !m;
+    if (!H.length && !busy) renderAll();
+  }
 
   on(D, 'keydown', function (e) { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyG') { e.preventDefault(); toggle(); } }, true);
   on(D, 'mouseup', function (e) {
@@ -863,8 +1012,8 @@
 
   function askScreen(col, before, signal) {
     return new Promise(function (res) {
-      var allow = E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' });
-      var no = E('button', { className: 'btn ghost', type: 'button', textContent: 'Not now' });
+      var allow = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Share this tab so Gemini can see it. Stays on until you stop it.', 'Share screen');
+      var no = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Not now' }), 'Don\u2019t share. Gemini will answer from the page text instead.');
       var card = E('div', { className: 'ask' }, [icon('monitor', 16), E('span', null, ['Gemini wants to see your screen']), E('span', { className: 'sp' }), no, allow]);
       col.insertBefore(card, before); scrollDown(true);
       function done(v) { card.remove(); res(v); }
@@ -893,6 +1042,7 @@
       }).catch(function (e) { return { response: { error: String(e.message || e) } }; });
     }
     if (fc.name === 'list_elements') return Promise.resolve({ response: { url: pageURL(), elements: listElements() } });
+    if (fc.name === 'read_mathia') { try { return Promise.resolve({ response: readMathia() }); } catch (e) { return Promise.resolve({ response: { error: 'Could not read the problem (' + (e.message || e) + '). Use read_page or look_at_screen.' } }); } }
     if (/^(click|click_at|type_text|select_option|press_key|scroll|read_code)$/.test(fc.name)) return act(fc.name, args, col, before, signal);
     return Promise.resolve({ response: { error: 'Unknown tool: ' + fc.name } });
   }
@@ -902,7 +1052,7 @@
     var c = E('div', { className: 'tc' + (done ? '' : ' run') }, [icon(L[0]), E('span', null, [done ? L[2] : L[1]])]);
     c.finish = function (im, label) {
       c.classList.remove('run'); c.lastChild.textContent = label || L[2];
-      if (im) { c.classList.add('pic'); c.title = 'View screenshot'; on(c, 'click', function () { lightbox(im.url); }); }
+      if (im) { c.classList.add('pic'); tip(c, 'Open the screenshot Gemini looked at.', 'View screenshot'); on(c, 'click', function () { lightbox(im.url); }); }
     };
     if (done) c.finish(img, typeof done === 'string' ? done : null);
     box.appendChild(c);
@@ -945,6 +1095,7 @@
     d.addEventListener('click', retarget, true); d.addEventListener('submit', retarget, true);
     d.addEventListener('mouseup', function () { setTimeout(function () { var s = pageSelection(); if (s && host.style.display !== 'none') { pageSel = s.slice(0, 20000); setSel(s); } }, 0); }, true);
     d.addEventListener('keydown', function (e) { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyG') { e.preventDefault(); toggle(); } }, true);
+    updateMathia();
   }
 
   function enterFrameMode() {
@@ -1144,13 +1295,149 @@
     return lines.join('\n') || '(no interactive elements visible; try scrolling)';
   }
 
+  // ---- MATHia: structured problem reader ----
+  // MathML (also inside MathJax / KaTeX) -> plain text like (3x+1)/2, x^2, √(5)
+  function mml(n) {
+    if (n.nodeType === 3) return n.nodeValue;
+    if (n.nodeType !== 1) return '';
+    var t = (n.localName || '').toLowerCase();
+    var k = Array.prototype.filter.call(n.childNodes, function (c) { return c.nodeType === 1 || (c.nodeType === 3 && c.nodeValue.trim()); });
+    function g(i) { var s = k[i] ? mml(k[i]).replace(/\s+/g, ' ').trim() : ''; return /^[\w.Ͱ-Ͽ]+$/.test(s) ? s : '(' + s + ')'; }
+    function all(sep) { return k.map(mml).join(sep || ''); }
+    switch (t) {
+      case 'mfrac': return g(0) + '/' + g(1);
+      case 'msup': return g(0) + '^' + g(1);
+      case 'msub': return g(0) + '_' + g(1);
+      case 'msubsup': return g(0) + '_' + g(1) + '^' + g(2);
+      case 'msqrt': return '√(' + all() + ')';
+      case 'mroot': return 'root' + g(1) + g(0);
+      case 'mfenced': return (n.getAttribute('open') || '(') + all(n.getAttribute('separators') || ',') + (n.getAttribute('close') || ')');
+      case 'mtable': return k.map(mml).join('; ');
+      case 'mtr': case 'mlabeledtr': return k.map(mml).join(' | ');
+      case 'semantics': return k[0] ? mml(k[0]) : '';
+      case 'annotation': case 'annotation-xml': return '';
+      case 'mspace': return ' ';
+      default: return all();
+    }
+  }
+  var MATH_SEL = 'mjx-container,.MathJax,.MathJax_Display,.MathJax_SVG,.MathJax_CHTML,.katex,math,.mq-math-mode:not(.mq-editable-field)';
+  var BOX_SEL = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]),textarea,select,[contenteditable=""],[contenteditable=true],[role=textbox],[role=combobox],[role=spinbutton],.mq-editable-field';
+  var BTN_SEL = 'button,[role=button],input[type=button],input[type=submit],a[role=button]';
+  var FB_RE = /hint|feedback|message|incorrect|error|\bbug|tutor|toast|notif|alert|callout|popup|dialog/i;
+  function mathText(el) {
+    var m = el.localName === 'math' ? el : el.querySelector('math');
+    var s = m ? mml(m).replace(/\s+/g, ' ').trim() : '';
+    if (!s) { var tx = el.querySelector('annotation[encoding*="tex" i]'); s = tx ? tx.textContent.trim() : ''; }
+    return s || (el.getAttribute('aria-label') || el.getAttribute('alttext') || el.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  function mqField(el) {
+    var w = winOf(el), MQ = w.MathQuill;
+    try { if (MQ && MQ.getInterface) MQ = MQ.getInterface(2); } catch (e) {}
+    try { var f = MQ && (MQ(el) || (MQ.MathField && MQ.MathField(el))); if (f && f.latex) return f; } catch (e) {}
+    return null;
+  }
+  function boxMark(el) {
+    var p = el.parentElement, cls = [el, p, p && p.parentElement].map(function (x) { return x && typeof x.className === 'string' ? x.className : ''; }).join(' ').toLowerCase();
+    if (el.getAttribute('aria-invalid') === 'true' || /incorrect|wrong|error|invalid|\bbug/.test(cls)) return 'marked WRONG';
+    if (/\bcorrect|success|\bright\b/.test(cls)) return 'marked correct';
+    var cs = winOf(el).getComputedStyle(el), re = /rgba?\((\d+),\s*(\d+),\s*(\d+)/g, c = cs.borderTopColor + ' ' + cs.backgroundColor + ' ' + cs.outlineColor, m;
+    while ((m = re.exec(c))) {
+      var r = +m[1], gg = +m[2], b = +m[3];
+      if (r > 170 && gg < 120 && b < 120) return 'shown in red (probably wrong)';
+      if (gg > 130 && r < 120 && b < 140) return 'shown in green (probably correct)';
+    }
+    return '';
+  }
+  function readMathia() {
+    var d0 = PD();
+    if (!d0 || !d0.body) return { error: 'The MATHia page is on another site, so it can’t be read. Use look_at_screen.' };
+    elMap = [];
+    var out = '', boxes = [], buttons = [], msgs = [], blocked = 0, gfx = 0, count = 0;
+    var BLOCK = /^(DIV|P|LI|UL|OL|TR|TABLE|TBODY|THEAD|TFOOT|CAPTION|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|FORM|FIELDSET|LEGEND|DL|DT|DD|BLOCKQUOTE|PRE|MAIN|ASIDE|NAV|FIGURE|FIGCAPTION|BR|HR)$/;
+    function shown(el) {
+      var cs = winOf(el).getComputedStyle(el);
+      if (cs.display === 'contents') return true;
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+    }
+    function big(el) { var r = el.getBoundingClientRect(); return r.width > 80 && r.height > 60; }
+    function addBox(el) {
+      var target = el, val = '', kind = kindOf(el), extra = [];
+      if (el.matches('.mq-editable-field')) {
+        var f = mqField(el); target = el.querySelector('textarea') || el; kind = 'math box';
+        val = f ? f.latex() : (el.querySelector('.mq-root-block') || el).innerText;
+      } else if (el.tagName === 'SELECT') {
+        val = (el.options[el.selectedIndex] || {}).text || '';
+        extra.push('choices: ' + Array.prototype.slice.call(el.options, 0, 20).map(function (o) { return JSON.stringify(o.text.trim()); }).join(', '));
+      } else if (/checkbox|radio/.test(el.type)) val = el.checked ? 'checked' : 'unchecked';
+      else if (el.isContentEditable || !('value' in el)) val = el.innerText || el.getAttribute('aria-valuetext') || '';
+      else val = el.value;
+      var id = elMap.push(target) - 1, mk = boxMark(el), lb = labelOf(el);
+      if (el.disabled || el.readOnly || el.getAttribute('aria-readonly') === 'true') extra.push('locked');
+      if (mk) extra.push(mk);
+      boxes.push('[#' + id + '] ' + kind + (lb && !/^(mq-|ng-|css-)/.test(lb) ? ' "' + lb + '"' : '') + ': ' + (String(val).trim() ? JSON.stringify(String(val).trim().slice(0, 120)) : '(empty)') + (extra.length ? ' (' + extra.join('; ') + ')' : ''));
+      return id;
+    }
+    function walk(n, inFb) {
+      if (out.length > 16000 || ++count > 25000) return;
+      if (n.nodeType === 3) { var t = n.nodeValue.replace(/\s+/g, ' '); if (t.trim()) out += t; return; }
+      if (n.nodeType === 11) { Array.prototype.forEach.call(n.childNodes, function (c) { walk(c, inFb); }); return; }
+      if (n.nodeType !== 1 || n === host) return;
+      var tag = n.tagName.toUpperCase();
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|META|LINK)$/.test(tag) || n.classList.contains('MathJax_Preview')) return;
+      if (!shown(n)) return;
+      if (n.matches(BOX_SEL) && !(n.parentElement && n.parentElement.closest('.mq-editable-field'))) { out += ' [#' + addBox(n) + '] '; return; }
+      if (n.matches(MATH_SEL)) { out += ' ' + mathText(n) + ' '; return; }
+      if (tag === 'IFRAME' || tag === 'FRAME') {
+        var fd = null; try { fd = n.contentDocument; } catch (e) {}
+        if (fd && fd.body) { out += '\n'; walk(fd.body, inFb); out += '\n'; } else if (big(n)) blocked++;
+        return;
+      }
+      if (tag === 'CANVAS') { if (big(n)) { gfx++; out += ' [graph/drawing area] '; } return; }
+      if (tag === 'SVG') {
+        if (big(n)) {
+          gfx++;
+          var labels = Array.prototype.map.call(n.querySelectorAll('text'), function (x) { return x.textContent.trim(); }).filter(Boolean).slice(0, 60);
+          out += ' [graph/drawing' + (labels.length ? ', labels: ' + labels.join(' ') : '') + '] ';
+        }
+        return;
+      }
+      if (n.matches(BTN_SEL)) {
+        if (elMap.length < 200) { var bl = labelOf(n); if (bl) buttons.push('[#' + (elMap.push(n) - 1) + '] "' + bl + '"' + (n.disabled || n.getAttribute('aria-disabled') === 'true' ? ' (disabled)' : '')); }
+        return;
+      }
+      if (!inFb) {
+        var key = (typeof n.className === 'string' ? n.className : '') + ' ' + n.id + ' ' + (n.getAttribute('role') || '');
+        if ((FB_RE.test(key) || /alert|status/.test(n.getAttribute('role') || '') || n.hasAttribute('aria-live')) && (n.innerText || n.textContent)) {
+          var ft = (n.innerText || n.textContent).replace(/\s+/g, ' ').trim();
+          if (ft && ft.length < 1500) { msgs.push(ft); inFb = true; }
+        }
+      }
+      var block = BLOCK.test(tag);
+      if (block) out += '\n';
+      if (tag === 'TD' || tag === 'TH') out += ' | ';
+      var kids = n.shadowRoot ? n.shadowRoot.childNodes : tag === 'SLOT' ? (n.assignedNodes({ flatten: true }).length ? n.assignedNodes({ flatten: true }) : n.childNodes) : n.childNodes;
+      Array.prototype.forEach.call(kids, function (c) { walk(c, inFb); });
+      if (block) out += '\n';
+    }
+    walk(d0.body, false);
+    var text = out.split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(function (l, i, a) { return l || (a[i - 1] && a[i - 1].trim()); }).join('\n').trim();
+    var notes = [];
+    if (blocked) notes.push('Part of the page is in a frame from another site and could not be read. Call look_at_screen to see it.');
+    if (gfx) notes.push('There is a graph, number line or drawing on the page. Call look_at_screen to see it exactly.');
+    if (text.length < 40 && !boxes.length) notes.push('Almost nothing could be read here. Call look_at_screen.');
+    var res = { title: pageTitle(), url: pageURL(), problem: text.slice(0, 16000) || '(no text)', answerBoxes: boxes.length ? boxes : '(none found)', buttons: buttons.slice(0, 40) };
+    if (msgs.length) res.hintsAndFeedback = msgs.filter(function (x, i) { return msgs.indexOf(x) === i; }).slice(0, 10);
+    if (notes.length) res.notes = notes;
+    return res;
+  }
+
   function approve(desc, el, col, before, signal) {
     if (el) { bringIntoView(el); highlightEl(el); }
     if (allowAll) return wait(350).then(function () { return true; });
     return new Promise(function (res) {
-      var deny = E('button', { className: 'btn ghost', type: 'button', textContent: 'Deny' });
-      var all = E('button', { className: 'btn ghost', type: 'button', textContent: 'Allow all', title: 'Allow every action for the rest of this chat' });
-      var ok = E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' });
+      var deny = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Deny' }), 'Block this action. Gemini won\u2019t try it again unless you ask.');
+      var all = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Allow all' }), 'Allow every action for the rest of this chat without asking.');
+      var ok = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Let Gemini do just this one action.');
       var card = E('div', { className: 'ask' }, [icon('shield', 16), E('span', { className: 'dsc' }, [desc]), E('span', { className: 'acts' }, [deny, all, ok])]);
       col.insertBefore(card, before); scrollDown(true);
       var follow = setInterval(function () { if (el) highlightEl(el); }, 250);
@@ -1199,6 +1486,13 @@
   }
   // Type into anything: editors via API, inputs via insertText (falls back to the native setter), others via key events.
   function typeInto(el, text, clear) {
+    var mqBox = el.closest && el.closest('.mq-editable-field');   // MathQuill math boxes
+    if (mqBox) {
+      var mf = mqField(mqBox);
+      if (mf) { if (clear) mf.latex(text); else mf.write(text); if (mf.focus) mf.focus(); return ''; }
+      var ta = mqBox.querySelector('textarea');
+      if (ta) { ta.focus(); if (clear) for (var b = 0; b < 40; b++) doKey(ta, 'Backspace'); insertText(ta, text); return 'Typed into a math box; check it with read_mathia.'; }
+    }
     if (isEditor(el)) {
       var api = editorAPI(el);
       if (!api) return 'Could not reach this code editor.';
@@ -1326,12 +1620,12 @@
   function renderChips() {
     chips.textContent = '';
     if (selText) {
-      var x = ibtn('x', 'Remove', 'sm');
+      var x = tip(ibtn('x', 'Remove', 'sm'), 'Take this off your message so it isn\u2019t sent.');
       on(x, 'click', function () { selText = ''; renderChips(); });
       chips.appendChild(E('div', { className: 'chip', title: selText.slice(0, 600) }, [icon('quote', 13), E('span', null, [selText.replace(/\s+/g, ' ').slice(0, 70)]), x]));
     }
     pendingImgs.forEach(function (im, idx) {
-      var x = ibtn('x', 'Remove', 'sm');
+      var x = tip(ibtn('x', 'Remove', 'sm'), 'Take this off your message so it isn\u2019t sent.');
       on(x, 'click', function () { pendingImgs.splice(idx, 1); renderChips(); });
       var img = E('img', { src: im.url, alt: 'Attached image' });
       on(img, 'error', function () { img.replaceWith(icon('image', 22)); });
@@ -1391,7 +1685,7 @@
   }
 
   function metaBar(text, modelName) {
-    var cp = ibtn('copy', 'Copy', 'sm'), rg = ibtn('redo', 'Regenerate', 'sm rg');
+    var cp = tip(ibtn('copy', 'Copy', 'sm'), 'Copy this whole reply to your clipboard.'), rg = tip(ibtn('redo', 'Regenerate', 'sm rg'), 'Throw this reply away and get a new one.');
     on(cp, 'click', function () { copy(text, cp); });
     on(rg, 'click', regenerate);
     return E('div', { className: 'meta' }, [text ? cp : null, rg, modelName ? E('span', { className: 'mn' }, [modelName]) : null]);
@@ -1408,7 +1702,11 @@
 
   function renderAll() {
     log.textContent = '';
-    if (!H.length) { log.appendChild(E('div', { className: 'empty' }, [logo(22), E('div', null, ['How can I help?'])])); return; }
+    if (!H.length) {
+      var em = E('div', { className: 'empty' }, [logo(22), E('div', null, ['How can I help?'])]);
+      if (isMathia()) { var qa = tip(E('button', { className: 'qa', type: 'button' }, [icon('sigma'), 'Help with this problem']), 'Gemini reads the MATHia problem on screen and walks you through each answer.'); on(qa, 'click', askMathia); em.appendChild(qa); }
+      log.appendChild(em); return;
+    }
     var cur = null;
     H.forEach(function (c, i) {
       if (isRealUser(c)) { cur = null; renderUser(c); return; }
@@ -1507,12 +1805,13 @@
   function stream(model, signal, h, useTools, force) {
     var body = { contents: apiContents() }, sys = S.sys.trim();
     if (useTools) {
-      var decl = TOOLS[0].functionDeclarations.concat(S.control ? CONTROL_TOOLS : []);
+      var math = isMathia();
+      var decl = TOOLS[0].functionDeclarations.concat(math ? [MATHIA_TOOL] : [], S.control ? CONTROL_TOOLS : []);
       body.tools = [{ functionDeclarations: decl }];
       var nav = frameEl ? 'Links and redirects are fine: you stay open when the page changes; after one, call list_elements or read_page again. ' : 'Clicking a link that opens a different page closes this chat, so say so first. ';
-      sys = TOOL_SYS + (S.control ? CONTROL_SYS.replace('{NAV}', nav) : '') + '\n\nThe user is on this page right now: ' + pageTitle() + ' \u2014 ' + pageURL() + (sys ? '\n\n' + sys : '');
-      // the user asked for an action: make the model start by calling a tool instead of replying that it can't
-      if (force) body.toolConfig = { functionCallingConfig: { mode: 'ANY' } };
+      sys = TOOL_SYS + (S.control ? CONTROL_SYS.replace('{NAV}', nav) : '') + (math ? MATHIA_SYS : '') + '\n\nThe user is on this page right now: ' + pageTitle() + ' \u2014 ' + pageURL() + (sys ? '\n\n' + sys : '');
+      // the user asked for an action (or about a MATHia problem): make the model start with a tool instead of guessing
+      if (force) body.toolConfig = { functionCallingConfig: Array.isArray(force) ? { mode: 'ANY', allowedFunctionNames: force } : { mode: 'ANY' } };
     }
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
     return apiFetch('models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
@@ -1552,7 +1851,8 @@
     var myCtrl = ctrl = new AbortController();
     var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0;
     var lastQ = ''; for (var qi = H.length - 1; qi >= 0; qi--) if (isRealUser(H[qi])) { lastQ = textOf({ parts: H[qi].parts.filter(function (p) { return p.text && !isCtx(p.text); }) }); break; }
-    var wantsAction = S.tools && S.control && ACTION_RE.test(lastQ), forced = false;
+    var onMathia = S.tools && isMathia();
+    var wantsAction = S.tools && ((S.control && ACTION_RE.test(lastQ)) || (onMathia && MATHIA_Q.test(lastQ))), forced = false;
     var shell = modelShell(), bb = shell.bb;
     var think = E('div', { className: 'think' }, [E('i'), E('i'), E('i')]), status = E('div', { className: 'st' });
     bb.appendChild(think); shell.col.appendChild(status);
@@ -1627,7 +1927,7 @@
     function attempt() {
       if (myCtrl.signal.aborted) return endRun(disp() ? 'stopped' : null);
       rText = ''; rSig = null; rCalls = []; used = models[mi];
-      stream(used, myCtrl.signal, h, useTools, wantsAction && round === 0).then(function () {
+      stream(used, myCtrl.signal, h, useTools, wantsAction && round === 0 ? (onMathia ? ['read_mathia', 'look_at_screen'] : true) : false).then(function () {
         if (rCalls.length && round < 8) {
           var parts = [];
           if (rText) { var tp = { text: rText }; if (rSig) tp.thoughtSignature = rSig; parts.push(tp); }
@@ -1656,7 +1956,7 @@
       }).catch(function (e) {
         if (e.name === 'AbortError') return endRun(disp() ? 'stopped' : null);
         var st = e.status, msg = e.message || String(e), retryable = st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
-        if (!rText && st === 400 && wantsAction && round === 0 && /tool_?config|function_?calling|mode/i.test(msg)) { wantsAction = false; attempt(); return; }
+        if (!rText && st === 400 && wantsAction && round === 0 && /tool_?config|function_?calling|allowed|mode/i.test(msg)) { wantsAction = false; attempt(); return; }
         if (!rText && st === 400 && useTools && /function|tool/i.test(msg)) { useTools = false; note('The model ' + used.replace(/^gemini-/, '') + ' can\u2019t use tools, so it can\u2019t see or control the page. Pick a Flash model from the menu.'); status.textContent = 'This model can’t use tools; answering without them…'; attempt(); return; }
         if (!rText && retryable && tries < 2) { tries++; status.textContent = 'Busy, retrying…'; setTimeout(attempt, 1200 * tries); return; }
         if (!rText && (retryable || st === 404 || (st === 400 && /model/i.test(msg))) && mi < models.length - 1) {
@@ -1710,6 +2010,7 @@
   // ---------- start ----------
   renderChips();
   renderAll();
+  mathBtn.hidden = !isMathia();
   for (var i = H.length - 1; i >= 0; i--) if (isRealUser(H[i])) { lastPrompt = H[i].parts.filter(function (p) { return p.text && !isCtx(p.text); }).map(function (p) { return p.text; }).join('\n'); break; }
   loadModels();
   startPersist();
