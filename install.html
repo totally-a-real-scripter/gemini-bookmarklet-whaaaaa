@@ -40,8 +40,7 @@
   </div>
 </div>
 <script>
-/* Builds one bookmark that loads the latest chat script from GitHub, and carries a full copy for strict sites
- * (like MATHia) that won't run downloaded code.
+/* Builds one bookmark that loads the latest chat script from GitHub.
  * Your key never leaves this page; it only goes into the bookmark you make. */
 (function () {
   var k = document.getElementById('k'), mk = document.getElementById('mk'), out = document.getElementById('out');
@@ -71,8 +70,12 @@
     // Small loader: always pulls the latest code from GitHub and runs it as an inline script, with an eval fallback.
     var body = '(function(){var W=window,D=document;if(W.__gq){W.__gq.toggle();return;}W.GQ_KEY=' + JSON.stringify(key) + ';function fail(m){delete W.GQ_KEY;alert(m);}' +
       'fetch(' + JSON.stringify(raw + '?t=') + "+Date.now()).then(function(r){if(!r.ok)throw 'HTTP '+r.status;return r.text();}).then(function(c){" +
-      "try{var s=D.createElement('script');s.textContent=c;(D.head||D.documentElement).appendChild(s);s.remove();}catch(e){}" +
-      "if(!W.__gq){try{(0,eval)(c);}catch(e){}}if(!W.__gq)fail('This site blocks the chat. Try another tab.');}).catch(function(e){fail('Could not load chat: '+e);});})();";
+      // Google Docs and other Google sites enforce Trusted Types: code strings must be wrapped by a policy first,
+      // and inline scripts need the page's nonce.
+      "var P=null,TT=W.trustedTypes;if(TT&&TT.createPolicy){['gq-loader','gq','default'].some(function(n){try{P=TT.createPolicy(n,{createScript:function(x){return x;}});return true;}catch(e){return false;}});}" +
+      "var code=P?P.createScript(c):c,nn=D.querySelector('script[nonce]'),nonce=nn&&(nn.nonce||nn.getAttribute('nonce'));" +
+      "try{var s=D.createElement('script');if(nonce)s.nonce=nonce;s.textContent=code;(D.head||D.documentElement).appendChild(s);s.remove();}catch(e){}" +
+      "if(!W.__gq){try{(0,eval)(code);}catch(e){}}if(!W.__gq)fail('This site blocks the chat. Try another tab.');}).catch(function(e){fail('Could not load chat: '+e);});})();";
     url = 'javascript:' + body.replace(/%/g, '%25').replace(/#/g, '%23');
     bm.href = url;
     info.className = 'mut';
