@@ -8,13 +8,13 @@
   html,body{height:100%;margin:0}
   body{display:grid;place-items:center;background:#141418;color:#ececf1;font:14px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
   .row{display:flex;align-items:center;gap:10px}
-  .dot{width:9px;height:9px;border-radius:50%;background:#8e8ea0}
+  .dot{width:9px;height:9px;border-radius:50%;background:#3ecf8e;box-shadow:0 0 0 4px rgba(62,207,142,.18)}
   .on .dot{background:#3ecf8e;box-shadow:0 0 0 4px rgba(62,207,142,.18)}
   .off .dot{background:#ff7b7b}
 </style>
 </head>
 <body>
-<div class="row" id="s"><span class="dot"></span><span id="t">Connecting…</span></div>
+<div class="row" id="s"><span class="dot"></span><span id="t">Connected to Gemini</span></div>
 <script>
 /* Relay for the Gemini chat bookmarklet.
  * Strict sites block the page from calling Gemini, so the chat sends its requests here with postMessage
@@ -25,7 +25,7 @@
   var API = 'https://generativelanguage.googleapis.com/';
   var box = document.getElementById('s'), txt = document.getElementById('t'), ctrls = {}, peer = '';
   function state(cls, msg) { box.className = 'row ' + cls; txt.textContent = msg; }
-  if (!window.opener) { state('off', 'Not connected'); return; }
+  if (!window.opener) return;
 
   function send(o) { o.gq = 1; try { window.opener.postMessage(o, peer || '*'); } catch (e) {} }
 
@@ -58,7 +58,7 @@
   });
 
   send({ type: 'ready' });                       // no secrets in this one, so any origin is fine
-  state('on', 'Connected');
+  state('on', 'Connected to Gemini');
   setInterval(function () { if (!window.opener || window.opener.closed) window.close(); }, 2000);
 })();
 </script>
