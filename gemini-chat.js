@@ -21,6 +21,12 @@
   // Helper window for strict sites (like MATHia) that block calls to Gemini from the page.
   var RELAY = W.GQ_RELAY || 'https://totally-a-real-scripter.github.io/gemini-bookmarklet-whaaaaa/relay.html';
   try { delete W.GQ_RELAY; } catch (e) { W.GQ_RELAY = undefined; }
+  // Stand-alone mode: the chat runs in its own window (chat.html) for sites that block everything.
+  // It can't read or click the other tab, only see it through screen sharing.
+  var SOLO = !!W.GQ_STANDALONE;
+  var SOLO_SYS = 'You are Gemini, running in a separate chat window next to the user\u2019s browser tab. You cannot read or click that tab, but you can see it: call look_at_screen (the user shares the tab once, then it stays shared). ' +
+    'When the user says "this", "here", "my problem" or refers to anything they are looking at, call look_at_screen instead of asking them to describe or paste it. ' +
+    'If the screen shows MATHia (Carnegie Learning): give exact answers in the form each box asks for (simplified fractions unless a decimal is asked, no units unless asked), put each thing to enter in `backticks` followed by one short line on why, and for Equation Solver steps name the menu action and the value. Use LaTeX ($...$) only in explanations.';
   var MAX_SIDE = 2048;              // screenshots are scaled down to this
   var PAGE_TAG = '[Page context]', SEL_TAG = '[Selected text]', IMG_GONE = '[image omitted]';
 
@@ -61,7 +67,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.4';
+  var VERSION = '4.5';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -447,6 +453,10 @@
     '@keyframes drift{0%{transform:translate3d(-4%,0,0) scale(1)}50%{transform:translate3d(5%,4%,0) scale(1.08)}100%{transform:translate3d(-2%,-3%,0) scale(.96)}}',
     '@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.94);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}',
     '.p.min{height:auto!important;min-height:0}',
+    '.p.solo{inset:0!important;width:auto!important;height:auto!important;max-width:none;max-height:none;border-radius:0;animation:none;box-shadow:none}',
+    '.p.solo .rz,.p.solo .ib[hidden]{display:none}',
+    '.p.solo .hd{cursor:default}',
+    '.p.solo .log,.p.solo .ft{width:100%;max-width:760px;margin-left:auto;margin-right:auto}',
     '.rz{position:absolute;z-index:9;touch-action:none}',
     '.rz.n{top:0;left:14px;right:14px;height:6px;cursor:ns-resize}.rz.s{bottom:0;left:14px;right:14px;height:6px;cursor:ns-resize}',
     '.rz.e{right:0;top:14px;bottom:14px;width:6px;cursor:ew-resize}.rz.w{left:0;top:14px;bottom:14px;width:6px;cursor:ew-resize}',
@@ -738,7 +748,8 @@
   D.documentElement.appendChild(host);
 
   // ---------- position / size ----------
-  var pos = load('pos', null), size = load('size', null);
+  var pos = SOLO ? null : load('pos', null), size = SOLO ? null : load('size', null);
+  if (SOLO) { panel.classList.add('solo'); minBtn.hidden = true; xBtn.hidden = true; D.title = 'Gemini'; }
   function place(x, y) {
     x = Math.min(Math.max(0, x), Math.max(0, W.innerWidth - 120));
     y = Math.min(Math.max(0, y), Math.max(0, W.innerHeight - 48));
@@ -848,6 +859,7 @@
   on(root, 'keydown', hideTip, true);
 
   on(header, 'pointerdown', function (e) {
+    if (SOLO) return;
     if (e.button !== 0 || e.target.closest('button,select')) return;
     var r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     header.setPointerCapture(e.pointerId);
@@ -858,7 +870,7 @@
     }
     on(header, 'pointermove', mv); on(header, 'pointerup', up);
   });
-  on(header, 'dblclick', function (e) { if (!e.target.closest('button,select')) toggleMin(); });
+  on(header, 'dblclick', function (e) { if (!SOLO && !e.target.closest('button,select')) toggleMin(); });
 
   // ---------- reset everything saved for this site ----------
   function resetSite() {
@@ -887,7 +899,7 @@
     if (!m) { input.focus(); scrollDown(true); }
   }
   function show() { host.style.display = ''; if (panel.classList.contains('min')) toggleMin(); ensureSize(); input.focus(); }
-  function hide() { host.style.display = 'none'; }
+  function hide() { if (!SOLO) host.style.display = 'none'; }
   function toggle() {
     var s = String(W.getSelection ? W.getSelection() : '').trim();
     if (s) setSel(s);
@@ -985,7 +997,7 @@
     if (screen.stream) return Promise.resolve();
     var md = navigator.mediaDevices;
     if (!md || !md.getDisplayMedia) return Promise.reject(new Error('Screen capture isn’t available on this page.'));
-    return md.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 5 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' })
+    return md.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 5 }, audio: false, preferCurrentTab: !SOLO, selfBrowserSurface: SOLO ? 'exclude' : 'include' })
       .then(function (stream) {
         var v = E('video'); v.muted = true; v.playsInline = true; v.srcObject = stream;
         return v.play().then(function () {
@@ -1002,8 +1014,8 @@
   function grabFrame() {
     var v = screen.video;
     if (!v) return Promise.reject(new Error('Screen sharing is off.'));
-    host.style.visibility = 'hidden';               // keep the chat out of the picture
-    return new Promise(function (r) { setTimeout(r, 220); }).then(function () {
+    if (!SOLO) host.style.visibility = 'hidden';    // keep the chat out of the picture
+    return new Promise(function (r) { setTimeout(r, SOLO ? 0 : 220); }).then(function () {
       var sc = Math.min(1, MAX_SIDE / Math.max(v.videoWidth, v.videoHeight));
       var cv = E('canvas'); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
       cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
@@ -1166,7 +1178,7 @@
     });
   }
   function startPersist() {
-    if (!S.persist || frameEl || W.top !== W) return;
+    if (SOLO || !S.persist || frameEl || W.top !== W) return;
     enterFrameMode().then(function (ok) {
       if (!ok) { S.persist = false; saveS(); if (persistRow) persistRow.cb.checked = false; note('This site doesn’t allow the chat to stay open across pages, so it will close if the page changes.'); }
     });
@@ -1903,7 +1915,10 @@
 
   function stream(model, signal, h, useTools, force) {
     var body = { contents: apiContents() }, sys = S.sys.trim();
-    if (useTools) {
+    if (useTools && SOLO) {
+      body.tools = [{ functionDeclarations: TOOLS[0].functionDeclarations.filter(function (d) { return d.name === 'look_at_screen'; }) }];
+      sys = SOLO_SYS + (sys ? '\n\n' + sys : '');
+    } else if (useTools) {
       var math = isMathia();
       var decl = TOOLS[0].functionDeclarations.concat(math ? [MATHIA_TOOL] : [], S.control ? CONTROL_TOOLS : []);
       body.tools = [{ functionDeclarations: decl }];
@@ -1952,7 +1967,7 @@
     var startLen = H.length, models = chain(), mi = 0, tries = 0, used = models[0], useTools = S.tools, round = 0;
     var lastQ = ''; for (var qi = H.length - 1; qi >= 0; qi--) if (isRealUser(H[qi])) { lastQ = textOf({ parts: H[qi].parts.filter(function (p) { return p.text && !isCtx(p.text); }) }); break; }
     var onMathia = S.tools && isMathia();
-    var wantsAction = S.tools && ((S.control && ACTION_RE.test(lastQ)) || (onMathia && MATHIA_Q.test(lastQ))), forced = false;
+    var wantsAction = !SOLO && S.tools && ((S.control && ACTION_RE.test(lastQ)) || (onMathia && MATHIA_Q.test(lastQ))), forced = false;
     var shell = modelShell(), bb = shell.bb;
     shell.wrap.classList.add('busy');
     var think = E('div', { className: 'think' }, [E('i'), E('i'), E('i')]), status = E('div', { className: 'st' });
