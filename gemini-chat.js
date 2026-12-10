@@ -75,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.7';
+  var VERSION = '4.8';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -1060,6 +1060,15 @@
     if (cur) out.push(cur);
     return out.join('\n');
   }
+  // Google Docs draws the document on a canvas, so its text isn't in the page. Ask Docs for a plain-text export instead.
+  function gdocsText() {
+    var m = /\/document\/(?:u\/\d+\/)?d\/([\w-]+)/.exec(pageURL()); if (!m) return Promise.resolve('');
+    var w = PW() || W, f = (w.fetch && w.fetch.bind(w)) || nativeFetch;
+    return f(w.location.origin + '/document/d/' + m[1] + '/export?format=txt', { credentials: 'include' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (t) { return t.replace(/^\uFEFF/, '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').slice(0, 60000); })
+      .catch(function () { return ''; });
+  }
   function fullText() { var pd = PD(); if (!pd) return '(the page is on another site, so its text can\u2019t be read; use look_at_screen)'; return ((pd.body && pd.body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 40000); }
 
   function askScreen(col, before, signal) {
@@ -1080,6 +1089,10 @@
     var fc = call.functionCall, args = fc.args || {};
     if (fc.name === 'read_page') {
       var full = args.scope === 'full';
+      if (isGDocs()) return gdocsText().then(function (t) {
+        return { response: { title: pageTitle(), url: pageURL(), scope: 'full', source: 'Google Docs text export (the whole document; Docs does not expose what is on screen)',
+          text: t || '(could not read this Google Doc as text; use look_at_screen)' } };
+      });
       return Promise.resolve({ response: { title: pageTitle(), url: pageURL(), scope: full ? 'full' : 'visible', text: (full ? fullText() : visibleText()) || '(no readable text)' } });
     }
     if (fc.name === 'get_selection') {
@@ -1517,7 +1530,7 @@
     var init = { clientX: pt ? pt.x : r.left + r.width / 2, clientY: pt ? pt.y : r.top + r.height / 2, button: 0, buttons: 1, view: winOf(el) };
     fire(el, 'pointerover', 'PointerEvent', init); fire(el, 'mouseover', 'MouseEvent', init);
     fire(el, 'pointerdown', 'PointerEvent', init); fire(el, 'mousedown', 'MouseEvent', init);
-    if (el.focus) try { el.focus({ preventScroll: true }); } catch (e) {}
+    if (el.focus && !(isGDocs() && el.closest && el.closest('.kix-appview-editor'))) try { el.focus({ preventScroll: true }); } catch (e) {}
     init.buttons = 0;
     fire(el, 'pointerup', 'PointerEvent', init); fire(el, 'mouseup', 'MouseEvent', init);
     if (typeof el.click === 'function') el.click(); else fire(el, 'click', 'MouseEvent', init);
@@ -1554,7 +1567,8 @@
       var ev = new CE('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true });
       if (!ev.clipboardData) { try { Object.defineProperty(ev, 'clipboardData', { value: dt }); } catch (e) {} }
       try { target.focus({ preventScroll: true }); } catch (e) {}
-      return target.dispatchEvent(ev);
+      target.dispatchEvent(ev);
+      return ev.defaultPrevented;          // an editor that took the paste cancels the browser's own handling
     } catch (e) { return false; }
   }
   function inputEvt(el, type, inputType, data) {
@@ -1596,10 +1610,15 @@
     if (isGDocs() && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable) {
       var gt = gdocsEditable();
       if (gt) {
-        if (clear) { try { gt.ownerDocument.execCommand('selectAll', false, null); } catch (e) {} if (!pasteInto(gt, '')) doKey(gt, 'Delete'); }
-        if (!pasteInto(gt, text)) editableInsert(gt, text, clear);
-        return 'Inserted into the Google Doc at the cursor. If it landed in the wrong place, click where you want it first, then try again.';
+        var gw = gt.ownerDocument.defaultView;
+        try { gw.focus(); gt.focus({ preventScroll: true }); } catch (e) {}
+        // clear:true replaces only what the user has selected in the doc; with nothing selected it just inserts
+        var ok = pasteInto(gt, text);
+        if (!ok) { try { ok = gt.ownerDocument.execCommand('insertText', false, text); } catch (e) {} }
+        if (!ok) { for (var gi = 0; gi < text.length; gi++) doKey(gt, text[gi] === '\n' ? 'Enter' : text[gi]); }
+        return 'Inserted into the Google Doc at the cursor' + (clear ? ' (replacing any selected text)' : '') + '. Check it with read_page. If it landed in the wrong place, click where it should go first, then try again.';
       }
+      return 'Could not find the Google Docs typing surface. Click into the document first, then try again.';
     }
     el.focus({ preventScroll: true });
     var d = el.ownerDocument;
@@ -1663,7 +1682,9 @@
       var focused = ae && ae !== host && ae !== pdA.body && ae !== frameEl ? ae : lastTarget;
       if (focused) el = focused;
     }
+    if (!el && name === 'type_text' && isGDocs()) el = (PD() && PD().querySelector('.docs-texteventtarget-iframe')) || null;
     if (!el && name !== 'press_key') return Promise.resolve({ response: { error: 'An element id is required. Call list_elements first.' } });
+    if (name === 'type_text' && args.clear == null && isGDocs() && !isEditor(el) && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') args.clear = false;
     var lbl = el ? labelOf(el) : '', kind = el ? kindOf(el) : '', desc = D.createDocumentFragment(), done = '';
     function dd(a, b, c) { desc.appendChild(T(a)); if (b) desc.appendChild(E('b', null, [b])); if (c) desc.appendChild(T(c)); }
     var lblq = lbl ? ' “' + lbl + '”' : '';
