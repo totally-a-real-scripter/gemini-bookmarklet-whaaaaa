@@ -67,27 +67,17 @@
   mk.addEventListener('click', function () {
     var keys = k.value.split(/[\s,]+/).map(function (x) { return x.trim(); }).filter(Boolean); if (!keys.length) return;
     var key = keys.join(',');
-    mk.disabled = true; mk.textContent = 'Building…';
-    Promise.all([fetch(here + 'gemini-chat.js?v=' + Date.now()).then(function (r) { if (!r.ok) throw new Error('Couldn’t load gemini-chat.js (' + r.status + ')'); return r.text(); }), loadTerser()])
-      .then(function (a) {
-        var code = squeezeCSS(a[0]), T = a[1];
-        return (T ? T.minify(code, { compress: { passes: 3, pure_getters: true }, mangle: true, format: { comments: false, ascii_only: true } }).then(function (r) { return r.code; }, function () { return code; }) : Promise.resolve(code));
-      })
-      .then(function (code) {
-        // Try the latest script from GitHub first; if the site won't run it (MATHia), use the copy inside the bookmark.
-        var raw = 'https://raw.githubusercontent.com/totally-a-real-scripter/gemini-bookmarklet-whaaaaa/refs/heads/main/gemini-chat.js';
-        var body = '(function(){if(window.__gq){window.__gq.toggle();return;}var K=' + JSON.stringify(key) + ',R=' + JSON.stringify(here + 'relay.html') + ';' +
-          'function set(){window.GQ_KEY=K;window.GQ_RELAY=R;}' +
-          'function local(){if(window.__gq){window.__gq.toggle();return;}set();' + code + '}' +
-          'fetch(' + JSON.stringify(raw + '?t=') + '+Date.now()).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(c){set();try{(0,eval)(c);}catch(e){local();}},local);})();void 0';
-        url = 'javascript:' + body.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\r?\n/g, ' ');   // escape only what a URL needs
-        bm.href = url;
-        info.className = 'mut';
-        info.textContent = keys.length + ' key' + (keys.length > 1 ? 's' : '') + ' built in. Drag it to your bookmarks bar, or press Copy and paste it as a new bookmark’s URL. ' + Math.round(url.length / 1024) + ' KB.';
-        out.style.display = 'block';
-      })
-      .catch(function (e) { info.className = 'mut err'; info.textContent = e.message; out.style.display = 'block'; })
-      .then(function () { mk.disabled = false; mk.textContent = 'Make bookmark'; });
+    var raw = 'https://raw.githubusercontent.com/totally-a-real-scripter/gemini-bookmarklet-whaaaaa/refs/heads/main/gemini-chat.js';
+    // Small loader: always pulls the latest code from GitHub and runs it as an inline script, with an eval fallback.
+    var body = '(function(){var W=window,D=document;if(W.__gq){W.__gq.toggle();return;}W.GQ_KEY=' + JSON.stringify(key) + ';function fail(m){delete W.GQ_KEY;alert(m);}' +
+      'fetch(' + JSON.stringify(raw + '?t=') + "+Date.now()).then(function(r){if(!r.ok)throw 'HTTP '+r.status;return r.text();}).then(function(c){" +
+      "try{var s=D.createElement('script');s.textContent=c;(D.head||D.documentElement).appendChild(s);s.remove();}catch(e){}" +
+      "if(!W.__gq){try{(0,eval)(c);}catch(e){}}if(!W.__gq)fail('This site blocks the chat. Try another tab.');}).catch(function(e){fail('Could not load chat: '+e);});})();";
+    url = 'javascript:' + body.replace(/%/g, '%25').replace(/#/g, '%23');
+    bm.href = url;
+    info.className = 'mut';
+    info.textContent = keys.length + ' key' + (keys.length > 1 ? 's' : '') + ' built in \u00b7 ' + (url.length < 1024 ? url.length + ' bytes' : Math.round(url.length / 1024) + ' KB') + '. Drag it to your bookmarks bar, or Copy and paste it as a new bookmark’s URL. Update gemini-chat.js on GitHub and it refreshes everywhere.';
+    out.style.display = 'block';
   });
   bm.addEventListener('click', function (e) { e.preventDefault(); });
   cp.addEventListener('click', function () {
