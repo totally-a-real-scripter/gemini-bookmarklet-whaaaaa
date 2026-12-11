@@ -1,5 +1,5 @@
 /*
- * Gemini Chat bookmarklet  v2
+ * Sigmund:AI bookmarklet (chat on Google Gemini, study tools, Sigmund:re games)
  * Your API key is NOT stored in this file. The loader bookmarklet passes it in
  * as window.GQ_KEY; this script copies it into private scope and deletes it.
  */
@@ -31,7 +31,7 @@
   // Stand-alone mode: the chat runs in its own window (chat.html) for sites that block everything.
   // It can't read or click the other tab, only see it through screen sharing.
   var SOLO = !!W.GQ_STANDALONE;
-  var SOLO_SYS = 'You are Gemini, running in a separate chat window next to the user\u2019s browser tab. You cannot read or click that tab, but you can see it: call look_at_screen (the user shares the tab once, then it stays shared). ' +
+  var SOLO_SYS = 'You are Sigmund:AI, running in a separate chat window next to the user\u2019s browser tab. You cannot read or click that tab, but you can see it: call look_at_screen (the user shares the tab once, then it stays shared). ' +
     'When the user says "this", "here", "my problem" or refers to anything they are looking at, call look_at_screen instead of asking them to describe or paste it. ' +
     'If the screen shows MATHia (Carnegie Learning): give exact answers in the form each box asks for (simplified fractions unless a decimal is asked, no units unless asked), put each thing to enter in `backticks` followed by one short line on why, and for Equation Solver steps name the menu action and the value. Use LaTeX ($...$) only in explanations.';
   var MAX_SIDE = 2048;              // screenshots are scaled down to this
@@ -75,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '5.1';
+  var VERSION = '6.0';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -718,16 +718,16 @@
     '.cprev.er{color:var(--er)}',
     '.cmode{position:absolute;left:11px;top:8px;font-size:9.5px;font-weight:750;letter-spacing:.08em;color:var(--mut);opacity:.8}',
     '.keys{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(7,1fr);gap:5px;flex:0 1 310px;min-height:226px}',
-    '.k{border:0;border-radius:12px;background:var(--bg2);color:var(--fg);font-size:15.5px;font-weight:560;cursor:pointer;box-shadow:inset 0 0 0 1px var(--bd);transition:background .15s,transform .1s,color .15s;user-select:none;-webkit-user-select:none;touch-action:manipulation}',
-    '.k:hover{background:var(--hov)}',
-    '.k:active{transform:scale(.93)}',
-    '.k.fn{font-size:13px;color:var(--mut);font-weight:620}',
-    '.k.fn:hover{color:var(--fg)}',
-    '.k.op{color:var(--ac);font-size:18px;font-weight:600}',
-    '.k.ac{color:var(--er);font-weight:750;font-size:12.5px}',
-    '.k.md{font-size:11px;font-weight:750;letter-spacing:.06em;color:var(--ac)}',
-    '.k.eq{grid-row:span 2;color:#fff;font-size:22px;background:linear-gradient(135deg,#4f8cff 0%,#9b6bff 50%,#ff6fae 100%);background-size:200% 200%;animation:flow 6s ease infinite;box-shadow:0 8px 20px -8px rgba(130,100,255,.9)}',
-    '.k.eq:hover{background:linear-gradient(135deg,#4f8cff 0%,#9b6bff 50%,#ff6fae 100%);background-size:200% 200%;filter:brightness(1.1)}',
+    '.ck{border:0;border-radius:12px;background:var(--bg2);color:var(--fg);font-size:15.5px;font-weight:560;cursor:pointer;box-shadow:inset 0 0 0 1px var(--bd);transition:background .15s,transform .1s,color .15s;user-select:none;-webkit-user-select:none;touch-action:manipulation}',
+    '.ck:hover{background:var(--hov)}',
+    '.ck:active{transform:scale(.93)}',
+    '.ck.fn{font-size:13px;color:var(--mut);font-weight:620}',
+    '.ck.fn:hover{color:var(--fg)}',
+    '.ck.op{color:var(--ac);font-size:18px;font-weight:600}',
+    '.ck.ac{color:var(--er);font-weight:750;font-size:12.5px}',
+    '.ck.md{font-size:11px;font-weight:750;letter-spacing:.06em;color:var(--ac)}',
+    '.ck.eq{grid-row:span 2;color:#fff;font-size:22px;background:linear-gradient(135deg,#4f8cff 0%,#9b6bff 50%,#ff6fae 100%);background-size:200% 200%;animation:flow 6s ease infinite;box-shadow:0 8px 20px -8px rgba(130,100,255,.9)}',
+    '.ck.eq:hover{background:linear-gradient(135deg,#4f8cff 0%,#9b6bff 50%,#ff6fae 100%);background-size:200% 200%;filter:brightness(1.1)}',
     // grapher
     '.gbox{position:relative;flex:1;min-height:170px;border-radius:15px;overflow:hidden;background:var(--bg3);border:1px solid var(--bd);touch-action:none}',
     '.gbox canvas,.gcard canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}',
@@ -926,6 +926,138 @@
     '.gpf iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}',
     '.gpmsg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;color:#c9c9d8;text-align:center}',
     '.gpmsg b{font-size:15px;color:#eeeef6}',
+    '.gspin{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.12);border-top-color:#9b6bff;animation:gsr .8s linear infinite}',
+    '@keyframes gsr{to{transform:rotate(360deg)}}',
+    // ================= Sigmund:AI look (matches Sigmund:re: flat paper, mustard + tomato, hard shadows) =================
+    '.dark{--bg:#111113;--bg2:#1b1b1f;--bg3:#0b0b0c;--fg:#f2f0ea;--mut:#9a9aa3;--bd:#34343a;--hi:#26262b;--hov:rgba(255,255,255,.07);--ub:rgba(255,201,60,.12);--ubd:#ffc93c;--er:#ff5a36;--ac:#ffc93c;--glow:rgba(0,0,0,.6);--au:0;--sh:#000;--line:#3a3a41;--mus:#ffc93c;--tom:#ff5a36;--tea:#1fc7b2;--dots:rgba(255,255,255,.05)}',
+    '.light{--bg:#f6f1e6;--bg2:#fffdf7;--bg3:#efe8d9;--fg:#17130f;--mut:#6d665c;--bd:#cfc6b4;--hi:#fffdf7;--hov:rgba(23,19,15,.07);--ub:rgba(255,201,60,.28);--ubd:#17130f;--er:#d63c18;--ac:#d63c18;--glow:rgba(23,19,15,.35);--au:0;--sh:#17130f;--line:#17130f;--mus:#ffc93c;--tom:#ff5a36;--tea:#15a08f;--dots:rgba(23,19,15,.07)}',
+    '.p{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);background-image:radial-gradient(var(--dots) 1px,transparent 1.2px);background-size:22px 22px;-webkit-backdrop-filter:none;backdrop-filter:none;border:2px solid var(--line);border-radius:16px;box-shadow:7px 7px 0 var(--sh)}',
+    '.p:before,.p:after{display:none}',
+    '.p.solo{border:0;box-shadow:none}',
+    '.grad{background:var(--mus);color:#17130f!important;animation:none}',
+    '.gt{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--fg)}',
+    '.hd:after{background:var(--line);height:2px;left:0;right:0}',
+    '.sgb{display:inline-flex;align-items:baseline;line-height:1;font-weight:700;letter-spacing:-.5px;font-size:17px;padding:6px 10px 7px;white-space:nowrap;border:2px solid #17130f;border-radius:9px;background:var(--mus);color:#17130f;box-shadow:3px 3px 0 var(--sh);transform:rotate(-2deg);transition:transform .15s;flex:none;cursor:grab}',
+    '.sgb:hover{transform:rotate(0)}',
+    '.sgb b{font-weight:700;color:var(--tom);-webkit-text-stroke:.6px #17130f;margin-left:1px}',
+    '.sgb i{width:7px;height:7px;border-radius:50%;background:#15a08f;border:1.5px solid #17130f;margin-left:7px;align-self:center;font-style:normal}',
+    '.logo{border-radius:9px;border:2px solid #17130f;color:#17130f;box-shadow:2px 2px 0 var(--sh);font:800 12px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.3px}',
+    '.logo svg{filter:none}',
+    '.logo span{color:#17130f}.logo span b{color:var(--tom);-webkit-text-stroke:.5px #17130f}',
+    '.empty .logo{width:64px;height:64px;border-radius:16px;font-size:26px;box-shadow:5px 5px 0 var(--sh);transform:rotate(-4deg);animation:float 4s ease-in-out infinite}',
+    '.empty .logo:before{display:none}',
+    '.m.a.busy>.logo:before{display:none}',
+    '.m.a.busy>.logo{animation:sgbob .9s ease-in-out infinite}',
+    '@keyframes sgbob{50%{transform:translate(-1px,-2px) rotate(-6deg)}}',
+    '.m.u .bb{color:#17130f;background:var(--mus);border:2px solid #17130f;border-radius:14px 14px 4px 14px;box-shadow:3px 3px 0 var(--sh)}',
+    '.think i,.think i:nth-child(2),.think i:nth-child(3){background:var(--mus);box-shadow:none;border:1.5px solid #17130f}',
+    '.done .box{background:var(--mus);border-color:#17130f;color:#17130f}',
+    '.md blockquote{border-image:none;border-left:3px solid var(--tom)}',
+    '.md hr{background:var(--bd)}',
+    '.md code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}',
+    '.sw input:checked+.tog{background:var(--mus);box-shadow:inset 0 0 0 2px #17130f}',
+    '.sw input:checked+.tog:after{background:#17130f}',
+    '.comp{border:2px solid var(--line);border-radius:14px;background:var(--bg2);box-shadow:3px 3px 0 var(--sh)}',
+    '.comp:focus-within{border-color:var(--line);background:var(--bg2);box-shadow:5px 5px 0 var(--tom);transform:translate(-1px,-1px)}',
+    '.comp{transition:transform .12s,box-shadow .12s}',
+    '.go{color:#17130f;border:2px solid #17130f;border-radius:10px;box-shadow:2px 2px 0 var(--sh)}',
+    '.go:hover{filter:none;transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--sh)}',
+    '.go:active{transform:translate(1px,1px);box-shadow:0 0 0 var(--sh)}',
+    '.ask{border:2px solid var(--line);background:var(--bg2);box-shadow:3px 3px 0 var(--sh)}',
+    '.ask:before{background:var(--tom);width:4px}',
+    '.btn{border-radius:10px;font-family:inherit}',
+    '.btn.grad,.btn.ghost,.btn.danger{border:2px solid var(--line);box-shadow:2px 2px 0 var(--sh);transition:transform .12s,box-shadow .12s}',
+    '.btn.grad{border-color:#17130f;color:#17130f}',
+    '.btn:hover{filter:none;transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--sh)}',
+    '.btn:active{transform:translate(1px,1px);box-shadow:0 0 0 var(--sh)}',
+    '.tip{border:2px solid var(--line);border-radius:10px;box-shadow:4px 4px 0 var(--sh);font-family:"Space Grotesk",Inter,system-ui,sans-serif}',
+    '.hl{border-color:var(--tom);box-shadow:0 0 0 4px rgba(255,90,54,.25),0 0 28px rgba(255,90,54,.5)}',
+    '.qa{border:2px solid var(--line);box-shadow:3px 3px 0 var(--sh)}',
+    '.mp select{border:2px solid var(--line);font-family:inherit}',
+    '.mp select:hover,.mp select:focus{border-color:var(--line);background:var(--ub)}',
+    '.ib:hover{transform:none}',
+    '.ib.on{color:#17130f;background:var(--mus);box-shadow:inset 0 0 0 2px #17130f}',
+    '.hd:has(.tpill:not([hidden])) .mp{display:none}',
+    '@container (max-width:372px){.sgb{font-size:14.5px;padding:5px 8px 6px}.sgb i{display:none}.tpill{padding:0 8px}.tpill svg{display:none}.hd .ib{width:28px}}',
+    '.light .ib.on{color:#17130f}',
+    // tabs, chips, panes
+    '.tabs{border:2px solid var(--line);border-radius:12px;background:var(--bg2);box-shadow:3px 3px 0 var(--sh)}',
+    '.tab{font-family:inherit;font-weight:650}',
+    '.tab.on{background:var(--mus);color:#17130f;box-shadow:inset 0 0 0 2px #17130f}',
+    '.tab.on svg{color:#17130f}',
+    '.seg{border:2px solid var(--line);background:var(--bg2);box-shadow:2px 2px 0 var(--sh)}',
+    '.seg button{font-family:inherit}',
+    '.seg button.on{background:var(--mus);color:#17130f;box-shadow:inset 0 0 0 2px #17130f}',
+    '.seg button.on svg,.seg button.on small{color:#17130f}',
+    '.tchip{border:2px solid var(--line);font-family:inherit;font-weight:650}',
+    '.tchip:hover{border-color:var(--line);color:var(--fg);background:var(--hov)}',
+    '.tchip.on{background:var(--mus);color:#17130f;border-color:#17130f}',
+    '.tchip.on svg{color:#17130f}',
+    '.lbl,.lcount,.nst,.score small,.cmode,.ring .tm,.gpp,.lc small{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em}',
+    '.lc small{text-transform:uppercase;font-size:9.5px}',
+    // calculator + graph + inputs
+    '.cdisp,.gbox,.notes,.lsi,.gfn,.gcard,.cmin,.spi{border:2px solid var(--line)}',
+    '.cdisp:focus-within,.notes:focus,.lsi:focus-within,.gfn:focus-within,.spi:focus,.cmin:focus{border-color:var(--line);box-shadow:4px 4px 0 var(--tom)}',
+    '.gbox,.gcard{box-shadow:4px 4px 0 var(--sh)}',
+    '.cexp,.gfn input,.hrow .he{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}',
+    '.ck{font-family:inherit;box-shadow:inset 0 0 0 1.5px var(--bd)}',
+    '.ck:active{transform:translateY(1px)}',
+    '.ck.op,.ck.md{color:var(--tom)}',
+    '.light .ck.op,.light .ck.md{color:#d63c18}',
+    '.ck.eq,.ck.eq:hover{background:var(--mus);color:#17130f;animation:none;border:2px solid #17130f;box-shadow:3px 3px 0 var(--sh);filter:none}',
+    '.hrow .hf{color:var(--tom)}',
+    '.gtip b{color:var(--tom)}',
+    '.gctl .ib{border-radius:9px;box-shadow:inset 0 0 0 2px var(--line),2px 2px 0 var(--sh)}',
+    // timer
+    '.ring .arc{filter:none}',
+    '.sess i.on{background:var(--mus);box-shadow:inset 0 0 0 1.5px #17130f}',
+    '.tpill{border:2px solid #17130f;background:var(--mus);color:#17130f;box-shadow:2px 2px 0 var(--sh)}',
+    '.tpill svg{color:#17130f}',
+    '.tpill.brk{border-color:#17130f;background:var(--tea)}',
+    '.tpill.brk svg{color:#17130f}',
+    // games
+    '.gcm{border:2px solid var(--line);box-shadow:4px 4px 0 var(--sh);transition:transform .12s,box-shadow .12s}',
+    '.gcm:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--sh);border-color:var(--line)}',
+    '.gcm:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--sh)}',
+    '.gart{border:2px solid #17130f;box-shadow:none;color:#17130f}',
+    '.gart:after{display:none}',
+    '.gart span{text-shadow:none}',
+    '.gart svg{filter:none}',
+    '.score{border:2px solid var(--line)}',
+    '.bigplay{color:#17130f;border:2px solid #17130f;box-shadow:4px 4px 0 var(--sh)}',
+    '.bigplay:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--sh)}',
+    '.gover b{font-weight:700}',
+    '.lth{border:2px solid var(--line);box-shadow:3px 3px 0 var(--sh);background:linear-gradient(135deg,#2a2620,#3a2a22)}',
+    '.lc:hover .lth{transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--sh)}',
+    '.lc:active .lth{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--sh)}',
+    '.lst.on{color:var(--mus)}',
+    '.b2,.ms,.cvs{border:2px solid var(--line);box-shadow:4px 4px 0 var(--sh)}',
+    '.t2 span{background:#2a2a30;color:#f2f0ea;box-shadow:none;border:2px solid #17130f}',
+    '.t2.v4 span{background:#3b3630;color:#f2f0ea}',
+    '.t2.v8 span,.light .t2.v8 span{background:#ffc93c;color:#17130f}',
+    '.t2.v16 span,.light .t2.v16 span{background:#ffa53c;color:#17130f}',
+    '.t2.v32 span,.light .t2.v32 span{background:#ff7a3c;color:#17130f}',
+    '.t2.v64 span,.light .t2.v64 span{background:#ff5a36;color:#fff}',
+    '.t2.v128 span,.light .t2.v128 span{background:#1fc7b2;color:#17130f;box-shadow:none}',
+    '.t2.v256 span,.light .t2.v256 span{background:#15a08f;color:#fff;box-shadow:none}',
+    '.t2.v512 span,.light .t2.v512 span{background:#57b7ff;color:#17130f;box-shadow:none}',
+    '.t2.v1024 span,.light .t2.v1024 span{background:#b39cff;color:#17130f;box-shadow:none}',
+    '.t2.v2048 span,.light .t2.v2048 span{background:#ff8ad8;color:#17130f;box-shadow:3px 3px 0 #17130f}',
+    '.t2.vbig span{background:#17130f;color:#ffc93c;box-shadow:inset 0 0 0 2px #ffc93c}',
+    '.light .t2 span{background:#fffdf7;color:#17130f}',
+    '.light .t2.v4 span{background:#efe3c8;color:#17130f}',
+    '.mc{background:var(--bg2);box-shadow:inset 0 0 0 1.5px var(--bd)}',
+    '.light .mc{background:#fffdf7;box-shadow:inset 0 0 0 1.5px #cfc6b4}',
+    '.mc:hover{background:var(--ub)}',
+    '.mc.f svg{color:var(--tom);filter:none}',
+    '.spbar{border:2px solid var(--line);height:10px}',
+    '.spbar i{background:var(--mus)}',
+    '.spbar.low i{background:var(--tom)}',
+    '.gspin{border-top-color:#ffc93c}',
+    '.gp{font-family:"Space Grotesk",Inter,system-ui,sans-serif}',
+    '.gpw{background:#0b0b0c;border:2px solid #3a3a41;border-radius:16px;box-shadow:9px 9px 0 #000}',
+    '.gpb{border-bottom:2px solid #3a3a41;background:#151517}',
+    '.gpp{background:#ffc93c;color:#17130f;border:1.5px solid #17130f}',
     '@media (prefers-reduced-motion:reduce){*,:before,:after{animation:none!important;transition:none!important}}'
 
   ].join('\n');
@@ -943,8 +1075,9 @@
     }
   } catch (e) {}
   if (!styled) root.appendChild(E('style', { textContent: CSS }));
+  try { if (!D.getElementById('gq-fonts')) { var fl = D.createElement('link'); fl.id = 'gq-fonts'; fl.rel = 'stylesheet'; fl.href = 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap'; (D.head || D.documentElement).appendChild(fl); } } catch (e) {}
 
-  function logo(size) { var l = E('div', { className: 'logo grad' }); l.appendChild(icon('spark', size || 15)); return l; }
+  function logo() { return E('div', { className: 'logo grad' }, [E('span', null, ['S', E('b', null, [':'])])]); }
 
   var modelSel = E('select', { title: 'Model' });
   function fillModels() {
@@ -962,7 +1095,7 @@
 
   var newBtn = ibtn('newchat', 'New chat'), setBtn = ibtn('sliders', 'Settings');
   var minBtn = ibtn('minus', 'Minimize'), xBtn = ibtn('x', 'Hide (chat is kept)', 'x');
-  var header = E('div', { className: 'hd' }, [logo(), tip(E('div', { className: 'tb' }, [E('span', { className: 'ti gt' }, ['Gemini']), E('span', { className: 'cn' }, [E('i'), 'Connected'])]), 'You\u2019re connected to Google Gemini.', 'Connected'), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
+  var header = E('div', { className: 'hd' }, [tip(E('span', { className: 'sgb' }, ['Sigmund', E('b', null, [':AI']), E('i')]), 'Your study sidekick, powered by Google\u2019s Gemini models. The green dot means it\u2019s connected.', 'Sigmund:AI'), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
 
   var remRow, ctlRow, themeRow, persistRow;
   var resetBtn = E('button', { className: 'btn danger', type: 'button', textContent: 'Reset this site' });
@@ -988,14 +1121,14 @@
   var setPanel = E('div', { className: 'set' }, [E('div', null, [E('div', { className: 'sin' }, [
     E('div', { className: 'lbl' }, ['Custom instructions']), sysIn,
     remRow = toggleRow('Remember chat on this site', S.remember, function (v) { S.remember = v; saveS(); persist(); }),
-    ctlRow = toggleRow('Let Gemini use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
+    ctlRow = toggleRow('Let Sigmund use this page (asks first)', S.control, function (v) { S.control = v; saveS(); }),
     persistRow = toggleRow('Stay open when the page changes', S.persist, function (v) { S.persist = v; saveS(); if (v) startPersist(); }),
     themeRow = toggleRow('Light theme', S.theme === 'light', function (v) { S.theme = v ? 'light' : 'dark'; panel.classList.remove('dark', 'light'); panel.classList.add(S.theme); saveS(); }),
     E('div', { className: 'vr' }, [E('span', { className: 'lbl', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, ['Version ' + VERSION]), resetBtn])
   ])])]);
 
   var log = E('div', { className: 'log' });
-  var input = E('textarea', { rows: 1, placeholder: 'Message Gemini' });
+  var input = E('textarea', { rows: 1, placeholder: 'Message Sigmund:AI' });
   var chips = E('div', { className: 'chips' });
   var fileIn = E('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none' });
   var toolsBtn = ibtn('eye', S.tools ? 'Screen reading on' : 'Screen reading off', S.tools ? 'on' : '');
@@ -1014,7 +1147,7 @@
 
   // ---------- position / size ----------
   var pos = SOLO ? null : load('pos', null), size = SOLO ? null : load('size', null);
-  if (SOLO) { panel.classList.add('solo'); minBtn.hidden = true; xBtn.hidden = true; D.title = 'Gemini'; }
+  if (SOLO) { panel.classList.add('solo'); minBtn.hidden = true; xBtn.hidden = true; D.title = 'Sigmund:AI'; }
   function place(x, y) {
     x = Math.min(Math.max(0, x), Math.max(0, W.innerWidth - 120));
     y = Math.min(Math.max(0, y), Math.max(0, W.innerHeight - 48));
@@ -1081,15 +1214,15 @@
 
   // ---------- hover info boxes ----------
   tip(newBtn, 'Clear this conversation and start a fresh one.');
-  tip(setBtn, 'Custom instructions, theme, and what Gemini is allowed to do on this page.');
+  tip(setBtn, 'Custom instructions, theme, and what Sigmund is allowed to do on this page.');
   tip(minBtn, function () { return panel.classList.contains('min') ? 'Expand the chat back to full size.' : 'Shrink the chat to just its title bar. Double-clicking the bar does this too.'; });
   tip(xBtn, 'Hide the panel. Your chat is kept \u2014 press Alt+G or run the bookmark to bring it back.');
-  tip(modelSel, 'Which Gemini model answers. Auto starts with the lightest one and moves up if it\u2019s busy.');
-  tip(toolsBtn, function () { return S.tools ? 'Gemini can read this page, your highlighted text and your screen. Click to turn it off.' : 'Gemini only sees what you type and attach. Click to let it read the page.'; });
-  tip(mathBtn, 'Gemini reads the MATHia problem on screen and walks you through each answer.');
+  tip(modelSel, 'Which AI model answers. Auto starts with the lightest one and moves up if it\u2019s busy.');
+  tip(toolsBtn, function () { return S.tools ? 'Sigmund can read this page, your highlighted text and your screen. Click to turn it off.' : 'Sigmund only sees what you type and attach. Click to let it read the page.'; });
+  tip(mathBtn, 'Sigmund reads the MATHia problem on screen and walks you through each answer.');
   tip(clipBtn, 'Attach images from your computer. You can also paste or drag them in.');
   tip(camBtn, 'Screenshot this tab and attach it. Asks to share your screen the first time.');
-  tip(livePill, 'Gemini can see this tab right now. Click to stop sharing.');
+  tip(livePill, 'Sigmund can see this tab right now. Click to stop sharing.');
   tip(goBtn, function () { return busy ? 'Stop the reply that\u2019s being written.' : 'Send your message (Enter). Shift+Enter starts a new line.'; });
   tip(resetBtn, 'Erase this site\u2019s saved chat, settings, size and position. Click twice to confirm.');
 
@@ -1754,11 +1887,11 @@
 
   // ---- tabs ----
   var TABS = [
-    ['chat', 'chat', 'Chat', 'Talk with Gemini.'],
+    ['chat', 'chat', 'Chat', 'Talk with Sigmund:AI.'],
     ['calc', 'calc', 'Calc', 'Scientific calculator with exact answers and an equation solver.'],
     ['graph', 'graph', 'Graph', 'Graph functions and find zeros, peaks and intersections.'],
     ['timer', 'timer', 'Timer', 'Focus timer for study sessions and breaks.'],
-    ['notes', 'note', 'Notes', 'A notepad Gemini can quiz you on or turn into flashcards.'],
+    ['notes', 'note', 'Notes', 'A notepad Sigmund can quiz you on or turn into flashcards.'],
     ['games', 'game', 'Games', 'Your Sigmund:re game library, plus quick games for a break.']
   ];
   var tabBar = E('div', { className: 'tabs', role: 'tablist' }), tabBtns = {}, panes = {}, toolHost = E('div', { className: 'tvh' });
@@ -1808,7 +1941,7 @@
     ];
     var KTIP = { RAD: 'Angle unit for sin, cos and tan. Click to switch between radians and degrees.', AC: 'Clear', '⌫': 'Delete', ans: 'The last answer', x: 'Unknown for equations, like 2x + 3 = 11', '=': 'Equals' };
     K.forEach(function (k, i) {
-      var b = E('button', { className: 'k' + (k[1] ? ' ' + k[1] : ''), type: 'button', textContent: k[0] });
+      var b = E('button', { className: 'ck' + (k[1] ? ' ' + k[1] : ''), type: 'button', textContent: k[0] });
       if (i === 32) tip(b, 'For functions with two inputs, like log(8, 2) or nCr(5, 2).', 'Comma');
       else if (KTIP[k[0]] && k[1] !== 'eq grad') tip(b, KTIP[k[0]], k[0] === 'RAD' ? 'Angle unit' : k[0]);
       on(b, 'pointerdown', function (e) { if (e.pointerType === 'mouse') e.preventDefault(); });   // keep the caret where it is
@@ -1880,7 +2013,7 @@
       if (!CALC.hist.length) { histBox.appendChild(E('div', { className: 'emp' }, ['No calculations yet'])); return; }
       CALC.hist.forEach(function (it) {
         var cp = ibtn('copy', 'Copy', 'sm'), ex = ibtn('spark', 'Explain', 'sm');
-        tip(cp, 'Copy the answer.'); tip(ex, 'Ask Gemini to explain this step by step.');
+        tip(cp, 'Copy the answer.'); tip(ex, 'Ask Sigmund to explain this step by step.');
         var row = E('div', { className: 'hrow' }, [E('div', { className: 'ha' }, [cp, ex]), E('div', { className: 'he' }, [it.e]), E('div', { className: 'hr' }, [it.r]), it.x ? E('div', { className: 'hf' }, ['= ' + it.x]) : null]);
         on(cp, 'click', function (e) { e.stopPropagation(); copy(it.v || it.r, cp); });
         on(ex, 'click', function (e) { e.stopPropagation(); askChat((/=/.test(it.e) ? 'Explain step by step how to solve ' : 'Explain step by step how to work out ') + it.e + (S.deg && /sin|cos|tan/.test(it.e) ? ' (angles in degrees)' : '') + '. The answer is ' + it.r + (it.x ? ' (' + it.x + ')' : '') + '.'); });
@@ -1912,7 +2045,7 @@
     var list = E('div', { className: 'gfns' }), rows = [];
     var add = tchip('plus', 'Add', 'Add another function.');
     var ptsB = tchip('mine', 'Points', 'Mark zeros, intercepts, peaks, valleys and intersections. Hover one to read it.', S.gpts !== false ? 'on' : '');
-    var exB = tchip('spark', 'Explain', 'Ask Gemini to explain these graphs.');
+    var exB = tchip('spark', 'Explain', 'Ask Sigmund to explain these graphs.');
     var bar = E('div', { className: 'gbar' }, [add, ptsB, E('span', { className: 'sp' }), exB]);
     el.appendChild(box); el.appendChild(list); el.appendChild(bar);
     var svT = 0;
@@ -2090,7 +2223,7 @@
     var el = E('div', { className: 'pane' }), NSV = 'http://www.w3.org/2000/svg', C = 2 * Math.PI * 88;
     function sv(tag, at) { var n = D.createElementNS(NSV, tag); for (var k in at) n.setAttribute(k, at[k]); return n; }
     var svg = sv('svg', { viewBox: '0 0 200 200' }), defs = sv('defs', {});
-    [['gqtf', '#4f8cff', '#9b6bff', '#ff6fae'], ['gqtb', '#2fd39a', '#33c4e0', '#5b8cff']].forEach(function (gd) {
+    [['gqtf', '#ffc93c', '#ffa53c', '#ff5a36'], ['gqtb', '#1fc7b2', '#15a08f', '#57b7ff']].forEach(function (gd) {
       var lg = sv('linearGradient', { id: gd[0], x1: '0', y1: '0', x2: '1', y2: '1' });
       [0, 0.5, 1].forEach(function (o, i) { lg.appendChild(sv('stop', { offset: String(o), 'stop-color': gd[i + 1] })); });
       defs.appendChild(lg);
@@ -2146,7 +2279,7 @@
     function stat(saved) { var w = (ta.value.trim().match(/\S+/g) || []).length; st.textContent = w + ' word' + (w === 1 ? '' : 's') + (saved ? ' · Saved' : ''); }
     on(ta, 'input', function () { stat(false); clearTimeout(svT); svT = setTimeout(function () { save('notes', ta.value); stat(true); }, 400); });
     function need() { if (ta.value.trim()) return true; bump(ta, 'shake'); ta.focus(); return false; }
-    var quiz = tchip('spark', 'Quiz me', 'Gemini asks you questions on your notes, one at a time.');
+    var quiz = tchip('spark', 'Quiz me', 'Sigmund asks you questions on your notes, one at a time.');
     var cards = tchip('cards', 'Flashcards', 'Turn your notes into flashcards.');
     var sum = tchip('list', 'Summarize', 'Boil your notes down to the key points.');
     var cp = ibtn('copy', 'Copy', 'sm'), clr = tchip('trash', 'Clear', 'Erase these notes.');
@@ -2350,14 +2483,14 @@
         g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(fx - pr * 0.3, fy - pr * 0.3, pr * 0.28, 0, 7); g.fill();
       }
       var pts = snake.map(function (p, i) { var o = prev[i] || p; return [(o[0] + (p[0] - o[0]) * k + 0.5) * c, (o[1] + (p[1] - o[1]) * k + 0.5) * c]; });
-      var A = [122, 162, 255], B = [255, 111, 174], n = pts.length, grow = Math.max(0, 1 - (now - eatAt) / 260);
+      var A = [255, 201, 60], B = [255, 90, 54], n = pts.length, grow = Math.max(0, 1 - (now - eatAt) / 260);
       g.lineCap = 'round'; g.lineJoin = 'round';
       for (var i = n - 1; i > 0; i--) {
         g.strokeStyle = mix(A, B, i / Math.max(1, n - 1)); g.lineWidth = c * (0.72 - 0.18 * i / Math.max(1, n - 1));
         g.beginPath(); g.moveTo(pts[i][0], pts[i][1]); g.lineTo(pts[i - 1][0], pts[i - 1][1]); g.stroke();
       }
       var hx = pts[0][0], hy = pts[0][1], hr = c * (0.42 + 0.08 * grow), dead = state === 'over';
-      g.fillStyle = dead && Math.floor((now - deadAt) / 120) % 2 === 0 ? '#ff5f73' : '#7aa2ff';
+      g.fillStyle = dead && Math.floor((now - deadAt) / 120) % 2 === 0 ? '#ff5a36' : '#ffc93c';
       g.beginPath(); g.arc(hx, hy, hr, 0, 7); g.fill();
       var px = -dir[1], py = dir[0];
       [-1, 1].forEach(function (s) {
@@ -2539,10 +2672,9 @@
   }
 
   // ---- Sigmund:re library: the games in github.com/totally-a-real-scripter/games ----
-  // The catalog and thumbnails load from the public repo. Games run through play.html on this bookmarklet's
-  // GitHub Pages site, which fetches the game page from the repo and runs it there (their files come from CDNs).
+  // The catalog, thumbnails and game pages load from the public repo. Each game runs right here, in a sandboxed
+  // frame built from its page (no outside site needed); its own files come from the CDNs the page points to.
   var LIB_RAW = 'https://raw.githubusercontent.com/totally-a-real-scripter/games/main/';
-  var PLAY = RELAY.replace(/[^\/]*$/, 'play.html');
   var LIB = { list: null, loading: null };
   var LIB_CATS = ['Puzzle', 'Platformer', 'Racing', 'Sports', 'Shooter', 'Fighting', 'Adventure & RPG', 'Strategy & Defense', 'Horror', 'Arcade', 'Simulation', 'Idle & Clicker', '.io & Multiplayer', 'Casual'];
   Object.assign(ICONS, {
@@ -2569,7 +2701,36 @@
     }
     return LIB.loading;
   }
-  var player = null;
+  var player = null, gameTT;
+  function gamePolicy() {                   // sites that enforce Trusted Types need a policy to set srcdoc
+    if (gameTT !== undefined) return gameTT;
+    gameTT = null;
+    if (W.trustedTypes && W.trustedTypes.createPolicy) ['gq-games', 'gq-games2', 'default'].some(function (n) { try { gameTT = W.trustedTypes.createPolicy(n, { createHTML: function (s) { return s; } }); return true; } catch (e) { return false; } });
+    return gameTT;
+  }
+  function savesKey(p) { return 'save:' + p; }
+  function storeSave(p, data) {             // keep game saves for the 15 most recent games, up to 1 MB each
+    if (typeof data !== 'string' || data.length > 1e6) return;
+    save(savesKey(p), data);
+    var idx = (load('save_idx', []) || []).filter(function (x) { return x !== p; }); idx.unshift(p);
+    idx.slice(15).forEach(function (old) { try { if (LS) LS.removeItem('gq_' + savesKey(old)); } catch (e) {} });
+    save('save_idx', idx.slice(0, 15));
+  }
+  // Runs first inside the game frame: the sandbox has no storage or cookies of its own, so give the game
+  // in-memory ones and hand localStorage changes back to the panel to keep between visits.
+  function shimSource(saved) {
+    return '(function(){' +
+      'var mem=' + (saved || '{}') + ',ss={},ck="",T=0;' +
+      'function push(){clearTimeout(T);T=setTimeout(function(){try{parent.postMessage({gqsave:1,data:JSON.stringify(mem)},"*")}catch(e){}},400)}' +
+      'function mk(m,p){var api={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m(),k)?m()[k]:null},setItem:function(k,v){m()[String(k)]=String(v);p&&push()},removeItem:function(k){delete m()[String(k)];p&&push()},clear:function(){var o=m();for(var k in o)delete o[k];p&&push()},key:function(i){return Object.keys(m())[i]||null}};' +
+      'return typeof Proxy==="function"?new Proxy(api,{get:function(t,k){if(k==="length")return Object.keys(m()).length;if(k in t)return t[k];return typeof k==="string"?t.getItem(k)===null?undefined:t.getItem(k):undefined},set:function(t,k,v){t.setItem(k,v);return true},deleteProperty:function(t,k){t.removeItem(k);return true},has:function(t,k){return k in t||Object.prototype.hasOwnProperty.call(m(),k)},ownKeys:function(){return Object.keys(m())},getOwnPropertyDescriptor:function(t,k){if(Object.prototype.hasOwnProperty.call(m(),k))return{value:m()[k],enumerable:true,configurable:true,writable:true}}}):api}' +
+      'var L=mk(function(){return mem},1),S2=mk(function(){return ss},0);' +
+      'try{Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return L}})}catch(e){}' +
+      'try{Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return S2}})}catch(e){}' +
+      'try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return ck},set:function(v){var kv=String(v).split(";")[0],n=kv.split("=")[0].trim();var parts=ck?ck.split("; ").filter(function(c){return c.split("=")[0]!==n}):[];parts.push(kv.trim());ck=parts.join("; ")}})}catch(e){}' +
+      'try{if(window.trustedTypes&&trustedTypes.createPolicy)trustedTypes.createPolicy("default",{createHTML:function(s){return s},createScript:function(s){return s},createScriptURL:function(s){return s}})}catch(e){}' +
+      '})();';
+  }
   function closePlayer() {
     if (!player) return;
     try { if (D.fullscreenElement) D.exitFullscreen(); } catch (e) {}
@@ -2578,36 +2739,56 @@
   function playGame(g) {
     closePlayer();
     var rec = (load('lib_recent', []) || []).filter(function (p) { return p !== g.p; }); rec.unshift(g.p); save('lib_recent', rec.slice(0, 40));
-    var url = PLAY + '?g=' + encodeURIComponent(g.p) + '&t=' + encodeURIComponent(g.t), origin = '';
-    try { origin = new URL(PLAY).origin; } catch (e) {}
-    var fr = E('iframe', { title: g.t });
-    fr.setAttribute('allow', 'autoplay; fullscreen; gamepad; clipboard-write; pointer-lock');
-    fr.setAttribute('allowfullscreen', '');
-    var box = E('div', { className: 'gpf' }, [fr]);
-    var rl = ibtn('redo', 'Restart'), fs = ibtn('expand', 'Full screen'), pop = ibtn('ext', 'New tab'), cl = ibtn('x', 'Close', 'x');
-    tip(rl, 'Reload the game from the start.'); tip(fs, 'Fill the screen. Esc leaves full screen.'); tip(pop, 'Play it in its own browser tab instead.'); tip(cl, 'Close the game.');
-    var win = E('div', { className: 'gpw' }, [E('div', { className: 'gpb' }, [E('span', { className: 'gpt' }, [g.t]), g.pl ? E('span', { className: 'gpp' }, [g.pl]) : null, E('span', { className: 'sp' }), rl, fs, pop, cl]), box]);
-    var ov = E('div', { className: 'gp' }, [win]);
-    function popOut() { W.open(url, '_blank', 'noopener'); closePlayer(); }
+    var box = E('div', { className: 'gpf' });
+    var spin = E('div', { className: 'gpmsg' }, [E('div', { className: 'gspin' }), E('span', null, ['Loading ' + g.t + '…'])]);
+    box.appendChild(spin);
+    var rl = ibtn('redo', 'Restart'), fs = ibtn('expand', 'Full screen'), cl = ibtn('x', 'Close', 'x');
+    tip(rl, 'Reload the game from the start. Your saved progress is kept.'); tip(fs, 'Fill the screen. Esc leaves full screen.'); tip(cl, 'Close the game.');
+    var win = E('div', { className: 'gpw' }, [E('div', { className: 'gpb' }, [E('span', { className: 'gpt' }, [g.t]), g.pl ? E('span', { className: 'gpp' }, [g.pl]) : null, E('span', { className: 'sp' }), rl, fs, cl]), box]);
+    var ov = E('div', { className: 'gp' }, [win]), fr = null, html = null, gone = false;
+    function fail(text) {
+      if (gone) return;
+      box.textContent = '';
+      var again = E('button', { className: 'btn ghost', type: 'button', textContent: 'Try again' });
+      on(again, 'click', function () { box.textContent = ''; box.appendChild(spin); start(); });
+      box.appendChild(E('div', { className: 'gpmsg' }, [E('b', null, [text]), again]));
+    }
+    function mount() {
+      if (gone) return;
+      var ns = D.querySelector('script[nonce]'), nonce = ns && (ns.nonce || ns.getAttribute('nonce')), na = nonce ? ' nonce="' + String(nonce).replace(/"/g, '') + '"' : '';
+      var saved = load(savesKey(g.p), null);
+      var safeSaved = typeof saved === 'string' && /^\{/.test(saved) ? saved.replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') : '{}';
+      // the site's script nonce lets the game's scripts run on pages with a strict Content Security Policy
+      var doc = '<script' + na + '>' + shimSource(safeSaved) + '<\/script>' + (na ? html.replace(/<script\b(?![^>]*\bnonce=)/gi, '<script' + na) : html);
+      if (fr) fr.remove();
+      fr = E('iframe', { title: g.t });
+      fr.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms allow-modals allow-popups allow-downloads allow-orientation-lock');
+      fr.setAttribute('allow', 'autoplay; fullscreen; gamepad; pointer-lock');
+      fr.setAttribute('allowfullscreen', '');
+      on(fr, 'load', function () { spin.remove(); try { fr.focus(); } catch (e) {} });
+      try { var P = gamePolicy(); fr.srcdoc = P ? P.createHTML(doc) : doc; }
+      catch (e) { fail('This site won’t let games run inside it.'); return; }
+      box.appendChild(fr);
+    }
+    function start() {
+      if (html) { mount(); return; }
+      nativeFetch(rawURL(g.p)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (t) { html = t; mount(); })
+        .catch(function (e) { fail('Couldn’t load ' + g.t + ' (' + (e.message || e) + ').'); });
+    }
+    function onMsg(e) {
+      if (!fr || e.source !== fr.contentWindow) return;
+      var m = e.data; if (m && m.gqsave === 1) storeSave(g.p, m.data);
+    }
+    W.addEventListener('message', onMsg);
     on(ov, 'pointerdown', function (e) { if (e.target === ov) closePlayer(); });
     on(ov, 'keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape' && !D.fullscreenElement) closePlayer(); });
     on(cl, 'click', closePlayer);
-    on(rl, 'click', function () { fr.src = url; });
-    on(pop, 'click', popOut);
+    on(rl, 'click', function () { if (html) { box.appendChild(spin); mount(); } });
     on(fs, 'click', function () { try { if (D.fullscreenElement) D.exitFullscreen(); else win.requestFullscreen().catch(function () {}); } catch (e) {} });
-    function blocked(e) {          // this site won't let the player be embedded
-      var dir = e.effectiveDirective || e.violatedDirective || '';
-      if (!/frame-src|child-src|default-src/.test(dir) || (origin && String(e.blockedURI || '').indexOf(origin) !== 0 && e.blockedURI !== 'inline')) return;
-      fr.remove();
-      var go = E('button', { className: 'btn grad', type: 'button', textContent: 'Open in a new tab' });
-      on(go, 'click', popOut);
-      box.appendChild(E('div', { className: 'gpmsg' }, [E('b', null, ['This site won’t show games inside it.']), go]));
-    }
-    D.addEventListener('securitypolicyviolation', blocked, true);
     root.appendChild(ov);
-    fr.src = url;
-    player = { ov: ov, off: function () { D.removeEventListener('securitypolicyviolation', blocked, true); } };
-    setTimeout(function () { try { fr.focus(); } catch (e) {} }, 400);
+    player = { ov: ov, off: function () { gone = true; W.removeEventListener('message', onMsg); } };
+    start();
   }
   function initials(t) { var w = String(t).replace(/[^\w\s]/g, ' ').trim().split(/\s+/); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase(); }
   function buildLibrary(onCount) {
@@ -2712,10 +2893,10 @@
     var lib = buildLibrary(function (n) { segL.lastChild.textContent = n.toLocaleString(); });
     if (LIB.list) segL.lastChild.textContent = LIB.list.length.toLocaleString();
     var GAMES = [
-      { id: '2048', name: '2048', art: 'linear-gradient(135deg,#6250e6,#d95cc0)', glyph: '2048', make: Game2048, best: function () { var b = load('best_2048', 0); return b ? 'Best ' + b : ''; } },
-      { id: 'snake', name: 'Snake', art: 'linear-gradient(135deg,#17a97f,#33c4e0)', icon: 'snake', make: GameSnake, best: function () { var b = load('best_snake', 0); return b ? 'Best ' + b : ''; } },
-      { id: 'mines', name: 'Minesweeper', art: 'linear-gradient(135deg,#ff8a5b,#ff5fa8)', icon: 'mine', make: GameMines, best: function () { var b = load('best_ms_easy', 0); return b ? 'Best ' + b + ' s' : ''; } },
-      { id: 'sprint', name: 'Math Sprint', art: 'linear-gradient(135deg,#4f8cff,#9b6bff)', icon: 'bolt', make: GameSprint, best: function () { var b = load('best_sprint', 0); return b ? 'Best ' + b : ''; } }
+      { id: '2048', name: '2048', art: '#ffc93c', glyph: '2048', make: Game2048, best: function () { var b = load('best_2048', 0); return b ? 'Best ' + b : ''; } },
+      { id: 'snake', name: 'Snake', art: '#1fc7b2', icon: 'snake', make: GameSnake, best: function () { var b = load('best_snake', 0); return b ? 'Best ' + b : ''; } },
+      { id: 'mines', name: 'Minesweeper', art: '#ff5a36', icon: 'mine', make: GameMines, best: function () { var b = load('best_ms_easy', 0); return b ? 'Best ' + b + ' s' : ''; } },
+      { id: 'sprint', name: 'Math Sprint', art: '#b39cff', icon: 'bolt', make: GameSprint, best: function () { var b = load('best_sprint', 0); return b ? 'Best ' + b : ''; } }
     ];
     var made = {};
     function renderMenu() {
@@ -2934,9 +3115,9 @@
 
   function askScreen(col, before, signal) {
     return new Promise(function (res) {
-      var allow = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Share this tab so Gemini can see it. Stays on until you stop it.', 'Share screen');
-      var no = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Not now' }), 'Don\u2019t share. Gemini will answer from the page text instead.');
-      var card = E('div', { className: 'ask' }, [icon('monitor', 16), E('span', null, ['Gemini wants to see your screen']), E('span', { className: 'sp' }), no, allow]);
+      var allow = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Share this tab so Sigmund can see it. Stays on until you stop it.', 'Share screen');
+      var no = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Not now' }), 'Don\u2019t share. Sigmund will answer from the page text instead.');
+      var card = E('div', { className: 'ask' }, [icon('monitor', 16), E('span', null, ['Sigmund wants to see your screen']), E('span', { className: 'sp' }), no, allow]);
       col.insertBefore(card, before); scrollDown(true);
       function done(v) { card.remove(); res(v); }
       on(allow, 'click', function () { startShare().then(function () { done(true); }, function () { done(false); }); });
@@ -2980,7 +3161,7 @@
     var c = E('div', { className: 'tc' + (done ? '' : ' run') }, [icon(L[0]), E('span', null, [done ? L[2] : L[1]])]);
     c.finish = function (im, label) {
       c.classList.remove('run'); c.lastChild.textContent = label || L[2];
-      if (im) { c.classList.add('pic'); tip(c, 'Open the screenshot Gemini looked at.', 'View screenshot'); on(c, 'click', function () { lightbox(im.url); }); }
+      if (im) { c.classList.add('pic'); tip(c, 'Open the screenshot Sigmund looked at.', 'View screenshot'); on(c, 'click', function () { lightbox(im.url); }); }
     };
     if (done) c.finish(img, typeof done === 'string' ? done : null);
     box.appendChild(c);
@@ -3363,9 +3544,9 @@
     if (el) { bringIntoView(el); highlightEl(el); }
     if (allowAll) return wait(350).then(function () { return true; });
     return new Promise(function (res) {
-      var deny = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Deny' }), 'Block this action. Gemini won\u2019t try it again unless you ask.');
+      var deny = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Deny' }), 'Block this action. Sigmund won\u2019t try it again unless you ask.');
       var all = tip(E('button', { className: 'btn ghost', type: 'button', textContent: 'Allow all' }), 'Allow every action for the rest of this chat without asking.');
-      var ok = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Let Gemini do just this one action.');
+      var ok = tip(E('button', { className: 'btn grad', type: 'button', textContent: 'Allow' }), 'Let Sigmund do just this one action.');
       var card = E('div', { className: 'ask' }, [icon('shield', 16), E('span', { className: 'dsc' }, [desc]), E('span', { className: 'acts' }, [deny, all, ok])]);
       col.insertBefore(card, before); scrollDown(true);
       var follow = setInterval(function () { if (el) highlightEl(el); }, 250);
@@ -3688,7 +3869,7 @@
     log.textContent = '';
     if (!H.length) {
       var em = E('div', { className: 'empty' }, [logo(26), E('div', { className: 'hi gt' }, ['How can I help?'])]);
-      if (isMathia()) { var qa = tip(E('button', { className: 'qa', type: 'button' }, [icon('sigma'), 'Help with this problem']), 'Gemini reads the MATHia problem on screen and walks you through each answer.'); on(qa, 'click', askMathia); em.appendChild(qa); }
+      if (isMathia()) { var qa = tip(E('button', { className: 'qa', type: 'button' }, [icon('sigma'), 'Help with this problem']), 'Sigmund reads the MATHia problem on screen and walks you through each answer.'); on(qa, 'click', askMathia); em.appendChild(qa); }
       log.appendChild(em); return;
     }
     var cur = null;
@@ -3731,7 +3912,7 @@
 
   // ---------- API ----------
   // ---------- relay window (for sites that block outside requests) ----------
-  var RELAY_MSG = 'This site won\u2019t let the chat reach Gemini directly. Click Retry to connect through a small helper window.';
+  var RELAY_MSG = 'This site won\u2019t let the chat reach the AI directly. Click Retry to connect through a small helper window.';
   var relay = { need: false, win: null, ready: null, origin: '', n: 0, pend: {}, err: '', watch: 0 };
   try { relay.origin = new URL(RELAY, location.href).origin; } catch (e) {}
   function relayFail(msg) {
@@ -3867,6 +4048,7 @@
       // the user asked for an action (or about a MATHia problem): make the model start with a tool instead of guessing
       if (force) body.toolConfig = { functionCallingConfig: Array.isArray(force) ? { mode: 'ANY', allowedFunctionNames: force } : { mode: 'ANY' } };
     }
+    sys = 'You are Sigmund:AI, a friendly study and productivity assistant built into the user\u2019s browser (part of Sigmund, alongside the Sigmund:re game site). If asked who or what you are, say you are Sigmund:AI, running on Google\u2019s Gemini models.' + (sys ? '\n\n' + sys : '');
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
     return apiFetch('models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: signal
@@ -4025,14 +4207,14 @@
         // every key tried: wait and retry (longer after a rate limit, since limits reset per minute)
         if (!rText && retryable && tries < 2) {
           tries++; keyRots = 0;
-          status.textContent = st === 429 ? 'Rate-limited on ' + (KEYS.length > 1 ? 'all keys' : 'your key') + ', waiting\u2026' : 'Gemini is overloaded, retrying\u2026';
+          status.textContent = st === 429 ? 'Rate-limited on ' + (KEYS.length > 1 ? 'all keys' : 'your key') + ', waiting\u2026' : 'The AI is overloaded, retrying\u2026';
           setTimeout(attempt, (st === 429 ? 4000 : 1200) * tries); return;
         }
         if (!rText && (retryable || st === 404 || (st === 400 && /model/i.test(msg))) && mi < models.length - 1) {
           mi++; tries = 0; keyRots = 0; status.textContent = 'Trying ' + models[mi].replace(/^gemini-/, '') + '…'; attempt(); return;
         }
         if (st === 429 && KEYS.length > 1) msg = 'All ' + KEYS.length + ' keys are rate-limited right now. Wait a bit and try again.';
-        else if (retryable && st !== 429) msg = 'Gemini is overloaded right now' + (KEYS.length > 1 ? ' on all ' + KEYS.length + ' keys' : '') + ' and every model was busy. Try again in a minute.';
+        else if (retryable && st !== 429) msg = 'The AI is overloaded right now' + (KEYS.length > 1 ? ' on all ' + KEYS.length + ' keys' : '') + ' and every model was busy. Try again in a minute.';
         if (!e.relay && /fetch|network|load failed/i.test(msg)) msg = RELAY_MSG;
         endRun(msg);
       });
