@@ -75,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '4.8';
+  var VERSION = '4.9';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -2152,16 +2152,24 @@
         var st = e.status, msg = e.message || String(e), retryable = st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
         if (!rText && st === 400 && wantsAction && round === 0 && /tool_?config|function_?calling|allowed|mode/i.test(msg)) { wantsAction = false; attempt(); return; }
         if (!rText && st === 400 && useTools && /function|tool/i.test(msg)) { useTools = false; note('The model ' + used.replace(/^gemini-/, '') + ' can\u2019t use tools, so it can\u2019t see or control the page. Pick a Flash model from the menu.'); status.textContent = 'This model can’t use tools; answering without them…'; attempt(); return; }
-        if (!rText && st === 429 && KEYS.length > 1 && keyRots < KEYS.length - 1) {
+        var why = st === 429 ? 'hit its limit' : 'got a busy reply';
+        // busy or rate-limited: try each of the other keys first, right away
+        if (!rText && retryable && KEYS.length > 1 && keyRots < KEYS.length - 1) {
           ki = (ki + 1) % KEYS.length; keyRots++; tries = 0;
-          status.textContent = 'Key ' + (ki + 1) + '/' + KEYS.length + ' (last one hit its limit)\u2026';
+          status.textContent = 'Key ' + (ki + 1) + '/' + KEYS.length + ' (last one ' + why + ')\u2026';
           attempt(); return;
         }
-        if (!rText && retryable && tries < 2) { tries++; status.textContent = 'Busy, retrying…'; setTimeout(attempt, 1200 * tries); return; }
+        // every key tried: wait and retry (longer after a rate limit, since limits reset per minute)
+        if (!rText && retryable && tries < 2) {
+          tries++; keyRots = 0;
+          status.textContent = st === 429 ? 'Rate-limited on ' + (KEYS.length > 1 ? 'all keys' : 'your key') + ', waiting\u2026' : 'Gemini is overloaded, retrying\u2026';
+          setTimeout(attempt, (st === 429 ? 4000 : 1200) * tries); return;
+        }
         if (!rText && (retryable || st === 404 || (st === 400 && /model/i.test(msg))) && mi < models.length - 1) {
-          mi++; tries = 0; status.textContent = 'Trying ' + models[mi].replace(/^gemini-/, '') + '…'; attempt(); return;
+          mi++; tries = 0; keyRots = 0; status.textContent = 'Trying ' + models[mi].replace(/^gemini-/, '') + '…'; attempt(); return;
         }
         if (st === 429 && KEYS.length > 1) msg = 'All ' + KEYS.length + ' keys are rate-limited right now. Wait a bit and try again.';
+        else if (retryable && st !== 429) msg = 'Gemini is overloaded right now' + (KEYS.length > 1 ? ' on all ' + KEYS.length + ' keys' : '') + ' and every model was busy. Try again in a minute.';
         if (!e.relay && /fetch|network|load failed/i.test(msg)) msg = RELAY_MSG;
         endRun(msg);
       });
