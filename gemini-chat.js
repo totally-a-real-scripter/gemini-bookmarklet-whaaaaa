@@ -75,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '6.2';
+  var VERSION = '6.3';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -913,8 +913,8 @@
     '@media (hover:none){.lst{opacity:1}}',
     '.lmsg{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 10px;text-align:center;color:var(--mut);font-size:12.5px}',
     '.lmore{grid-column:1/-1;height:1px}',
-    '.gp{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(6,6,14,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);animation:fd .2s ease;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}',
-    '.gpw{width:min(1280px,94vw);height:min(860px,90vh);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:#0c0b16;border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 100px -20px rgba(0,0,0,.85),0 0 70px -24px rgba(130,100,255,.6);animation:pop .3s cubic-bezier(.2,1.1,.3,1)}',
+    '.gp{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(6,6,14,.82);animation:fd .2s ease;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.gpw{width:min(1280px,94vw);height:min(860px,90vh);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:#0c0b16;border:1px solid rgba(255,255,255,.1)}',
     '.gpw:fullscreen{width:100vw;height:100vh;border-radius:0;border:0}',
     '.gpb{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 16px;color:#eeeef6;background:rgba(255,255,255,.035);border-bottom:1px solid rgba(255,255,255,.08);flex:none}',
     '.gpb .ib{color:#b4b4c8}',
