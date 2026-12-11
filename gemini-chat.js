@@ -75,7 +75,7 @@
       parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
     { name: 'scroll', description: 'Scroll the page, or scroll an element into view.', parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'down', 'top', 'bottom'] }, id: { type: 'integer' } } } }
   ];
-  var VERSION = '5.0';
+  var VERSION = '5.1';
   // ---------- MATHia (Carnegie Learning) ----------
   var MATHIA_RE = /carnegielearning|mathia/i;
   var MATHIA_Q = /\b(this|it|problem|question|step|solve|answer|help|next|stuck|hint|wrong|why|what|how|explain|check|graph|table|equation|box|blank)\b/i;
@@ -873,6 +873,59 @@
     '@keyframes qin{from{opacity:0;transform:translateY(10px) scale(.95)}}',
     '.spi{width:170px;text-align:center;font-size:28px;font-weight:720;padding:10px;border-radius:15px;border:1px solid var(--bd);background:var(--bg3);color:var(--fg);outline:0;font-variant-numeric:tabular-nums;transition:border-color .2s,box-shadow .2s}',
     '.spi:focus{border-color:var(--ubd);box-shadow:0 0 0 3px var(--ub)}',
+    // game library + player
+    '.seg{display:flex;gap:2px;padding:3px;flex:none;border-radius:12px;background:var(--bg2);border:1px solid var(--bd)}',
+    '.seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;border:0;border-radius:9px;background:none;color:var(--mut);font-size:12px;font-weight:650;cursor:pointer;transition:background .2s,color .2s}',
+    '.seg button:hover{color:var(--fg)}',
+    '.seg button.on{background:var(--hi);color:var(--fg);box-shadow:0 1px 4px rgba(0,0,0,.18),inset 0 0 0 1px var(--bd)}',
+    '.seg button.on svg{color:var(--ac)}',
+    '.seg small{font-size:10.5px;font-weight:650;color:var(--mut);font-variant-numeric:tabular-nums}',
+    '.seg small:empty{display:none}',
+    '.lib{flex:1;min-height:0;display:flex;flex-direction:column;gap:7px}',
+    '.lsr{display:flex;gap:6px;flex:none}',
+    '.lsi{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg3);color:var(--mut);cursor:text;transition:border-color .2s,box-shadow .2s}',
+    '.lsi:focus-within{border-color:var(--ubd);box-shadow:0 0 0 3px var(--ub)}',
+    '.lsi svg{flex:none}',
+    '.lsi input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--fg);font-size:13px;font-family:inherit}',
+    '.lsi input::placeholder{color:var(--mut);opacity:.7}',
+    '.lsi input::-webkit-search-cancel-button{opacity:.5}',
+    '.lsr .tchip{height:34px}',
+    '.lfl{display:flex;gap:5px;overflow-x:auto;flex:none;scrollbar-width:none;-webkit-mask:linear-gradient(90deg,#000 88%,transparent);mask:linear-gradient(90deg,#000 88%,transparent);padding-right:24px}',
+    '.lfl::-webkit-scrollbar{display:none}',
+    '.lfl .tchip{height:26px;padding:0 10px;font-size:11.5px;flex:none}',
+    '.lcount{font-size:11px;color:var(--mut);flex:none;padding:0 2px;font-variant-numeric:tabular-nums}',
+    '.lcount:empty{display:none}',
+    '.lgrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:10px 9px;align-content:start;padding:2px 2px 6px;margin:0 -2px;scrollbar-width:thin;scrollbar-color:var(--hov) transparent}',
+    '.lc{position:relative;display:flex;flex-direction:column;gap:5px;cursor:pointer;outline:0;border-radius:12px;min-width:0}',
+    '.lc:focus-visible .lth{box-shadow:0 0 0 2px var(--ac)}',
+    '.lth{position:relative;aspect-ratio:16/9;border-radius:11px;overflow:hidden;background:linear-gradient(135deg,#2c2a56,#55305f);box-shadow:inset 0 0 0 1px var(--bd);transition:transform .22s cubic-bezier(.3,1.5,.5,1),box-shadow .2s}',
+    '.lth>span{position:absolute;inset:0;display:grid;place-items:center;font-size:19px;font-weight:800;color:rgba(255,255,255,.8);letter-spacing:.02em}',
+    '.lth img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s}',
+    '.lth img.in{opacity:1}',
+    '.lc:hover .lth{transform:translateY(-2px);box-shadow:inset 0 0 0 1px var(--ubd),0 14px 26px -16px var(--glow)}',
+    '.lc:active .lth{transform:scale(.97)}',
+    '.lc b{font-size:12px;font-weight:650;line-height:1.25;padding:0 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}',
+    '.lc small{font-size:10.5px;color:var(--mut);padding:0 2px;margin-top:-3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.lst{position:absolute;top:5px;right:5px;z-index:1;width:26px;height:26px;padding:0;border:0;border-radius:8px;display:grid;place-items:center;background:rgba(10,10,20,.55);color:#fff;cursor:pointer;opacity:0;transition:opacity .15s,transform .15s;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}',
+    '.lc:hover .lst,.lst.on,.lc:focus-within .lst{opacity:1}',
+    '.lst:hover{transform:scale(1.1)}',
+    '.lst.on{color:#ffc247}',
+    '@media (hover:none){.lst{opacity:1}}',
+    '.lmsg{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 10px;text-align:center;color:var(--mut);font-size:12.5px}',
+    '.lmore{grid-column:1/-1;height:1px}',
+    '.gp{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(6,6,14,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);animation:fd .2s ease;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.gpw{width:min(1280px,94vw);height:min(860px,90vh);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:#0c0b16;border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 100px -20px rgba(0,0,0,.85),0 0 70px -24px rgba(130,100,255,.6);animation:pop .3s cubic-bezier(.2,1.1,.3,1)}',
+    '.gpw:fullscreen{width:100vw;height:100vh;border-radius:0;border:0}',
+    '.gpb{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 16px;color:#eeeef6;background:rgba(255,255,255,.035);border-bottom:1px solid rgba(255,255,255,.08);flex:none}',
+    '.gpb .ib{color:#b4b4c8}',
+    '.gpb .ib:hover{color:#fff;background:rgba(255,255,255,.1)}',
+    '.gpb .ib.x:hover{background:rgba(255,90,110,.2);color:#ff7f8f}',
+    '.gpt{font-weight:680;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
+    '.gpp{flex:none;font-size:11px;font-weight:650;color:#a3a3ba;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08)}',
+    '.gpf{position:relative;flex:1;min-height:0;background:#000}',
+    '.gpf iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}',
+    '.gpmsg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;color:#c9c9d8;text-align:center}',
+    '.gpmsg b{font-size:15px;color:#eeeef6}',
     '@media (prefers-reduced-motion:reduce){*,:before,:after{animation:none!important;transition:none!important}}'
 
   ].join('\n');
@@ -909,7 +962,7 @@
 
   var newBtn = ibtn('newchat', 'New chat'), setBtn = ibtn('sliders', 'Settings');
   var minBtn = ibtn('minus', 'Minimize'), xBtn = ibtn('x', 'Hide (chat is kept)', 'x');
-  var header = E('div', { className: 'hd' }, [logo(), tip(E('div', { className: 'tb' }, [E('span', { className: 'ti gt' }, ['derpfart ai']), E('span', { className: 'cn' }, [E('i'), 'Connected'])]), 'You\u2019re connected to Google Gemini.', 'Connected'), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
+  var header = E('div', { className: 'hd' }, [logo(), tip(E('div', { className: 'tb' }, [E('span', { className: 'ti gt' }, ['Gemini']), E('span', { className: 'cn' }, [E('i'), 'Connected'])]), 'You\u2019re connected to Google Gemini.', 'Connected'), modelPill, E('span', { className: 'sp' }), newBtn, setBtn, minBtn, xBtn]);
 
   var remRow, ctlRow, themeRow, persistRow;
   var resetBtn = E('button', { className: 'btn danger', type: 'button', textContent: 'Reset this site' });
@@ -961,7 +1014,7 @@
 
   // ---------- position / size ----------
   var pos = SOLO ? null : load('pos', null), size = SOLO ? null : load('size', null);
-  if (SOLO) { panel.classList.add('solo'); minBtn.hidden = true; xBtn.hidden = true; D.title = 'poo helper'; }
+  if (SOLO) { panel.classList.add('solo'); minBtn.hidden = true; xBtn.hidden = true; D.title = 'Gemini'; }
   function place(x, y) {
     x = Math.min(Math.max(0, x), Math.max(0, W.innerWidth - 120));
     y = Math.min(Math.max(0, y), Math.max(0, W.innerHeight - 48));
@@ -1706,7 +1759,7 @@
     ['graph', 'graph', 'Graph', 'Graph functions and find zeros, peaks and intersections.'],
     ['timer', 'timer', 'Timer', 'Focus timer for study sessions and breaks.'],
     ['notes', 'note', 'Notes', 'A notepad Gemini can quiz you on or turn into flashcards.'],
-    ['games', 'game', 'Games', 'Quick games for a break.']
+    ['games', 'game', 'Games', 'Your Sigmund:re game library, plus quick games for a break.']
   ];
   var tabBar = E('div', { className: 'tabs', role: 'tablist' }), tabBtns = {}, panes = {}, toolHost = E('div', { className: 'tvh' });
   TABS.forEach(function (t) {
@@ -2485,8 +2538,179 @@
     };
   }
 
+  // ---- Sigmund:re library: the games in github.com/totally-a-real-scripter/games ----
+  // The catalog and thumbnails load from the public repo. Games run through play.html on this bookmarklet's
+  // GitHub Pages site, which fetches the game page from the repo and runs it there (their files come from CDNs).
+  var LIB_RAW = 'https://raw.githubusercontent.com/totally-a-real-scripter/games/main/';
+  var PLAY = RELAY.replace(/[^\/]*$/, 'play.html');
+  var LIB = { list: null, loading: null };
+  var LIB_CATS = ['Puzzle', 'Platformer', 'Racing', 'Sports', 'Shooter', 'Fighting', 'Adventure & RPG', 'Strategy & Defense', 'Horror', 'Arcade', 'Simulation', 'Idle & Clicker', '.io & Multiplayer', 'Casual'];
+  Object.assign(ICONS, {
+    search: ['C11 11 7', 'M21 21l-4.3-4.3'],
+    star: ['M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z'],
+    starf: ['F12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z'],
+    shuffle: ['M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22', 'M18 2l4 4-4 4', 'M2 6h1.9c1.5 0 2.9.9 3.6 2.2', 'M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8', 'M18 14l4 4-4 4'],
+    expand: ['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'],
+    ext: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
+    lib: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z']
+  });
+  function rawURL(path) { return LIB_RAW + String(path).split('/').map(encodeURIComponent).join('/'); }
+  function loadLib() {
+    if (LIB.list) return Promise.resolve(LIB.list);
+    if (!LIB.loading) {
+      LIB.loading = nativeFetch(LIB_RAW + 'games.json', { cache: 'no-cache' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (list) {
+          LIB.list = (Array.isArray(list) ? list : []).filter(function (g) { return g && g.t && /^UGS-Files\//.test(g.p || ''); });
+          LIB.list.forEach(function (g) { g.q = (g.t + ' ' + (g.pl || '') + ' ' + (g.g || []).join(' ')).toLowerCase(); });
+          return LIB.list;
+        }, function (e) { throw e; })
+        .catch(function (e) { LIB.loading = null; throw e; });
+    }
+    return LIB.loading;
+  }
+  var player = null;
+  function closePlayer() {
+    if (!player) return;
+    try { if (D.fullscreenElement) D.exitFullscreen(); } catch (e) {}
+    player.off(); player.ov.remove(); player = null;
+  }
+  function playGame(g) {
+    closePlayer();
+    var rec = (load('lib_recent', []) || []).filter(function (p) { return p !== g.p; }); rec.unshift(g.p); save('lib_recent', rec.slice(0, 40));
+    var url = PLAY + '?g=' + encodeURIComponent(g.p) + '&t=' + encodeURIComponent(g.t), origin = '';
+    try { origin = new URL(PLAY).origin; } catch (e) {}
+    var fr = E('iframe', { title: g.t });
+    fr.setAttribute('allow', 'autoplay; fullscreen; gamepad; clipboard-write; pointer-lock');
+    fr.setAttribute('allowfullscreen', '');
+    var box = E('div', { className: 'gpf' }, [fr]);
+    var rl = ibtn('redo', 'Restart'), fs = ibtn('expand', 'Full screen'), pop = ibtn('ext', 'New tab'), cl = ibtn('x', 'Close', 'x');
+    tip(rl, 'Reload the game from the start.'); tip(fs, 'Fill the screen. Esc leaves full screen.'); tip(pop, 'Play it in its own browser tab instead.'); tip(cl, 'Close the game.');
+    var win = E('div', { className: 'gpw' }, [E('div', { className: 'gpb' }, [E('span', { className: 'gpt' }, [g.t]), g.pl ? E('span', { className: 'gpp' }, [g.pl]) : null, E('span', { className: 'sp' }), rl, fs, pop, cl]), box]);
+    var ov = E('div', { className: 'gp' }, [win]);
+    function popOut() { W.open(url, '_blank', 'noopener'); closePlayer(); }
+    on(ov, 'pointerdown', function (e) { if (e.target === ov) closePlayer(); });
+    on(ov, 'keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape' && !D.fullscreenElement) closePlayer(); });
+    on(cl, 'click', closePlayer);
+    on(rl, 'click', function () { fr.src = url; });
+    on(pop, 'click', popOut);
+    on(fs, 'click', function () { try { if (D.fullscreenElement) D.exitFullscreen(); else win.requestFullscreen().catch(function () {}); } catch (e) {} });
+    function blocked(e) {          // this site won't let the player be embedded
+      var dir = e.effectiveDirective || e.violatedDirective || '';
+      if (!/frame-src|child-src|default-src/.test(dir) || (origin && String(e.blockedURI || '').indexOf(origin) !== 0 && e.blockedURI !== 'inline')) return;
+      fr.remove();
+      var go = E('button', { className: 'btn grad', type: 'button', textContent: 'Open in a new tab' });
+      on(go, 'click', popOut);
+      box.appendChild(E('div', { className: 'gpmsg' }, [E('b', null, ['This site won’t show games inside it.']), go]));
+    }
+    D.addEventListener('securitypolicyviolation', blocked, true);
+    root.appendChild(ov);
+    fr.src = url;
+    player = { ov: ov, off: function () { D.removeEventListener('securitypolicyviolation', blocked, true); } };
+    setTimeout(function () { try { fr.focus(); } catch (e) {} }, 400);
+  }
+  function initials(t) { var w = String(t).replace(/[^\w\s]/g, ' ').trim().split(/\s+/); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase(); }
+  function buildLibrary(onCount) {
+    var el = E('div', { className: 'lib' });
+    var q = E('input', { type: 'search', placeholder: 'Search games', spellcheck: false, autocomplete: 'off' });
+    q.setAttribute('aria-label', 'Search games');
+    var rnd = tchip('shuffle', 'Surprise me', 'Play a random game from the ones shown.');
+    var fl = S.libf || 'all', cat = S.libc || '', fbtn = {}, cbtn = {};
+    var fbar = E('div', { className: 'lfl' }), cbar = E('div', { className: 'lfl' });
+    [['all', 'All'], ['fav', 'Favorites'], ['recent', 'Recent'], ['Web', 'Web'], ['Flash', 'Flash'], ['Retro', 'Retro']].forEach(function (f) {
+      var b = tchip(f[0] === 'fav' ? 'star' : f[0] === 'recent' ? 'timer' : null, f[1]);
+      on(b, 'click', function () { fl = f[0]; S.libf = fl; saveS(); apply(); });
+      fbtn[f[0]] = b; fbar.appendChild(b);
+    });
+    LIB_CATS.forEach(function (c) {
+      var b = tchip(null, c);
+      on(b, 'click', function () { cat = cat === c ? '' : c; S.libc = cat; saveS(); apply(); });
+      cbtn[c] = b; cbar.appendChild(b);
+    });
+    var count = E('div', { className: 'lcount' }), grid = E('div', { className: 'lgrid' }), sentinel = E('div', { className: 'lmore' });
+    el.appendChild(E('div', { className: 'lsr' }, [E('label', { className: 'lsi' }, [icon('search', 14), q]), rnd]));
+    el.appendChild(fbar); el.appendChild(cbar); el.appendChild(count); el.appendChild(grid);
+    var shown = [], n = 0, PAGE = 48;
+    function favs() { return load('lib_fav', []) || []; }
+    function filtered() {
+      var L = LIB.list || [], s = q.value.trim().toLowerCase(), words = s.split(/\s+/).filter(Boolean), F = favs(), out;
+      if (fl === 'fav') out = L.filter(function (g) { return F.indexOf(g.p) >= 0; });
+      else if (fl === 'recent') { var by = {}; L.forEach(function (g) { by[g.p] = g; }); out = (load('lib_recent', []) || []).map(function (p) { return by[p]; }).filter(Boolean); }
+      else out = fl === 'all' ? L : L.filter(function (g) { return g.k === fl; });
+      if (cat) out = out.filter(function (g) { return (g.g || []).indexOf(cat) >= 0; });
+      if (words.length) {
+        out = out.filter(function (g) { return words.every(function (w) { return g.q.indexOf(w) >= 0; }); });
+        out = out.map(function (g, i) { var t = g.t.toLowerCase(); return { g: g, r: t === s ? 0 : t.indexOf(s) === 0 ? 1 : t.indexOf(s) >= 0 ? 2 : 3, i: i }; })
+          .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.g; });
+      }
+      return out;
+    }
+    function card(g) {
+      var th = E('div', { className: 'lth' }, [E('span', null, [initials(g.t)])]);
+      if (g.i) { var img = E('img', { alt: '', loading: 'lazy', decoding: 'async' }); on(img, 'error', function () { img.remove(); }); on(img, 'load', function () { img.classList.add('in'); }); img.src = rawURL(g.i); th.appendChild(img); }
+      var isFav = favs().indexOf(g.p) >= 0;
+      var star = E('button', { className: 'lst' + (isFav ? ' on' : ''), type: 'button' }, [icon(isFav ? 'starf' : 'star', 14)]);
+      tip(star, 'Add to or remove from your favorites.', 'Favorite');
+      th.appendChild(star);
+      var c = E('div', { className: 'lc', role: 'button', tabIndex: 0 }, [th, E('b', null, [g.t]), E('small', null, [(g.pl || g.k || '') + (g.g && g.g[0] ? ' · ' + g.g[0] : '')])]);
+      c.title = g.t;
+      on(star, 'click', function (e) {
+        e.stopPropagation();
+        var F = favs(), i = F.indexOf(g.p), now = i < 0;
+        if (now) F.unshift(g.p); else F.splice(i, 1);
+        save('lib_fav', F);
+        star.classList.toggle('on', now); setIcon(star, now ? 'starf' : 'star');
+        if (fl === 'fav' && !now) apply(true);
+      });
+      on(c, 'click', function () { playGame(g); });
+      on(c, 'keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playGame(g); } });
+      return c;
+    }
+    function more() { var end = Math.min(shown.length, n + PAGE); for (; n < end; n++) grid.insertBefore(card(shown[n]), sentinel); }
+    function msg(text, btn) { grid.textContent = ''; var m = E('div', { className: 'lmsg' }, [text]); if (btn) m.appendChild(btn); grid.appendChild(m); }
+    function apply(keepScroll) {
+      Object.keys(fbtn).forEach(function (k) { fbtn[k].classList.toggle('on', k === fl); });
+      Object.keys(cbtn).forEach(function (k) { cbtn[k].classList.toggle('on', k === cat); });
+      if (!LIB.list) return;
+      var top = grid.scrollTop;
+      shown = filtered(); n = 0; grid.textContent = '';
+      count.textContent = shown.length.toLocaleString() + (shown.length === 1 ? ' game' : ' games');
+      if (!shown.length) { msg(fl === 'fav' && !q.value && !cat ? 'No favorites yet' : fl === 'recent' && !q.value && !cat ? 'Nothing played yet' : 'No games match'); return; }
+      grid.appendChild(sentinel); more();
+      if (keepScroll) { while (n < shown.length && grid.scrollHeight < top + grid.clientHeight) more(); grid.scrollTop = top; } else grid.scrollTop = 0;
+    }
+    if (W.IntersectionObserver) new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting; })) more(); }, { root: grid, rootMargin: '400px' }).observe(sentinel);
+    on(grid, 'scroll', function () { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 500) more(); });
+    var qT = 0;
+    on(q, 'input', function () { clearTimeout(qT); qT = setTimeout(function () { apply(); }, 110); });
+    on(q, 'keydown', function (e) { if (e.key === 'Enter' && shown.length) { e.preventDefault(); playGame(shown[0]); } });
+    on(rnd, 'click', function () {
+      if (!LIB.list) return;
+      var pool = shown.length ? shown : LIB.list, good = pool.filter(function (g) { return g.c === 'good'; });
+      if (good.length >= 5) pool = good;
+      playGame(pool[Math.floor(Math.random() * pool.length)]);
+    });
+    function start() {
+      if (LIB.list) { apply(); return; }
+      count.textContent = '';
+      msg('Loading the library…');
+      loadLib().then(function (L) { if (onCount) onCount(L.length); q.placeholder = 'Search ' + L.length.toLocaleString() + ' games'; apply(); })
+        .catch(function (e) {
+          var again = E('button', { className: 'btn ghost', type: 'button', textContent: 'Try again' });
+          on(again, 'click', start);
+          msg('Couldn’t load the library (' + (e.message || e) + ').', again);
+        });
+    }
+    apply();
+    return { el: el, show: function () { if (!LIB.list || !grid.childElementCount) start(); if (W.matchMedia && W.matchMedia('(pointer:fine)').matches && !q.value) setTimeout(function () { try { q.focus({ preventScroll: true }); } catch (e) {} }, 30); } };
+  }
+
   function buildGames() {
     var el = E('div', { className: 'pane games' }), menu = E('div', { className: 'gmenu' }), cur = null;
+    var segL = E('button', { type: 'button' }, [icon('lib', 13), 'Library', E('small')]), segQ = E('button', { type: 'button' }, [icon('game', 13), 'Quick games']);
+    var seg = E('div', { className: 'seg' }, [segL, segQ]);
+    var lib = buildLibrary(function (n) { segL.lastChild.textContent = n.toLocaleString(); });
+    if (LIB.list) segL.lastChild.textContent = LIB.list.length.toLocaleString();
     var GAMES = [
       { id: '2048', name: '2048', art: 'linear-gradient(135deg,#6250e6,#d95cc0)', glyph: '2048', make: Game2048, best: function () { var b = load('best_2048', 0); return b ? 'Best ' + b : ''; } },
       { id: 'snake', name: 'Snake', art: 'linear-gradient(135deg,#17a97f,#33c4e0)', icon: 'snake', make: GameSnake, best: function () { var b = load('best_snake', 0); return b ? 'Best ' + b : ''; } },
@@ -2499,23 +2723,37 @@
       GAMES.forEach(function (gm) {
         var art = E('div', { className: 'gart' }); art.style.background = gm.art;
         if (gm.glyph) art.appendChild(E('span', null, [gm.glyph])); else art.appendChild(icon(gm.icon, 34));
-        var b = gm.best();
-        var card = E('button', { className: 'gcm', type: 'button' }, [art, E('b', null, [gm.name]), E('small', null, [b || ' '])]);
+        var card = E('button', { className: 'gcm', type: 'button' }, [art, E('b', null, [gm.name]), E('small', null, [gm.best() || ' '])]);
         on(card, 'click', function () { open(gm); });
         menu.appendChild(card);
       });
     }
+    function mode(m) {
+      S.gmode = m; saveS();
+      segL.classList.toggle('on', m === 'lib'); segQ.classList.toggle('on', m === 'quick');
+      menu.hidden = m !== 'quick'; lib.el.hidden = m !== 'lib';
+      if (m === 'lib') lib.show();
+    }
     function open(gm) {
       if (!made[gm.id]) { made[gm.id] = gm.make(); on(made[gm.id].back, 'click', close); }
       cur = made[gm.id]; S.game = gm.id; saveS();
-      menu.hidden = true; if (cur.el.parentNode !== el) el.appendChild(cur.el); cur.el.hidden = false; cur.show();
+      seg.hidden = true; menu.hidden = true; lib.el.hidden = true;
+      if (cur.el.parentNode !== el) el.appendChild(cur.el);
+      cur.el.hidden = false; cur.show();
     }
-    function close() { if (cur) { cur.hide(); cur.el.hidden = true; } cur = null; S.game = ''; saveS(); renderMenu(); menu.hidden = false; }
-    el.appendChild(menu); renderMenu();
+    function close() { if (cur) { cur.hide(); cur.el.hidden = true; } cur = null; S.game = ''; saveS(); renderMenu(); seg.hidden = false; mode('quick'); }
+    on(segL, 'click', function () { mode('lib'); });
+    on(segQ, 'click', function () { mode('quick'); });
+    el.appendChild(seg); el.appendChild(lib.el); el.appendChild(menu); renderMenu();
     var initial = S.game && GAMES.filter(function (g) { return g.id === S.game; })[0];
+    var first = true;
     return {
       el: el,
-      show: function () { if (initial) { var g = initial; initial = null; open(g); } else if (cur) cur.show(); },
+      show: function () {
+        if (initial) { var g = initial; initial = null; first = false; open(g); return; }
+        if (cur) { cur.show(); return; }
+        if (first) { first = false; mode(S.gmode === 'quick' ? 'quick' : 'lib'); } else if (!lib.el.hidden) lib.show();
+      },
       hide: function () { if (cur) cur.hide(); }
     };
   }
@@ -2530,7 +2768,7 @@
     if (!m) { input.focus(); scrollDown(true); }
   }
   function show() { host.style.display = ''; if (panel.classList.contains('min')) toggleMin(); ensureSize(); input.focus(); }
-  function hide() { if (!SOLO) host.style.display = 'none'; }
+  function hide() { if (!SOLO) { host.style.display = 'none'; closePlayer(); } }
   function toggle() {
     var s = String(W.getSelection ? W.getSelection() : '').trim();
     if (s) setSel(s);
